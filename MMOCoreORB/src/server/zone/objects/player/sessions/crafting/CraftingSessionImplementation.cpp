@@ -30,9 +30,10 @@
 #include "templates/params/RangedIntCustomizationVariable.h"
 #include "server/zone/objects/transaction/TransactionLog.h"
 
+// #define DEBUG_CRAFTING_SESSION
+// #define DEBUG_EXPERIMENTATION
 
 int CraftingSessionImplementation::initializeSession(CraftingTool* tool, CraftingStation* station) {
-
 	craftingTool = tool;
 	craftingStation = station;
 
@@ -44,8 +45,6 @@ int CraftingSessionImplementation::initializeSession(CraftingTool* tool, Craftin
 
 	craftingTool->setCountdownTimer(0, true);
 
-	craftingTool->disperseItems();
-
 	crafterGhost = crafter->getPlayerObject();
 
 	craftingManager = crafter->getZoneServer()->getCraftingManager();
@@ -56,7 +55,65 @@ int CraftingSessionImplementation::initializeSession(CraftingTool* tool, Craftin
 	return startSession();
 }
 
+bool CraftingSessionImplementation::validateSession() {
+	auto invalidSession = [&]() -> bool {
+		Logger::console.info(true) << "Invalid Session!";
+
+		closeCraftingWindow(0, false);
+		cancelSession();
+		return false;
+	};
+
+	auto strongCrafter = crafter.get();
+
+	if (strongCrafter == nullptr) {
+		return invalidSession();
+	}
+
+	auto strongGhost = crafterGhost.get();
+
+	if (strongGhost == nullptr) {
+		StringIdChatParameter param("ui_craft", "err_no_owner"); // Internal server error: no owner for player.
+		strongCrafter->sendSystemMessage(param);
+		return invalidSession();
+	}
+
+	auto strongTool = craftingTool.get();
+
+	if (strongTool == nullptr) {
+		StringIdChatParameter param("ui_craft", "err_no_crafting_tool"); // Internal server error: no crafting tool found.
+		strongCrafter->sendSystemMessage(param);
+		return invalidSession();
+	}
+
+	auto strongStation = craftingStation.get();
+
+	if (strongStation != nullptr) {
+		auto droidParent = strongStation->getDroidParent().get();
+
+		if (droidParent != nullptr) {
+			if (!droidParent->isInRange(strongCrafter, 7.0f)) {
+				StringIdChatParameter param("ui", "sui_out_of_range_prose"); // You have gone out of range of %TT, closing interface.
+				param.setTT(droidParent->getObjectID());
+				strongCrafter->sendSystemMessage(param);
+				return invalidSession();
+			}
+		} else if (!strongStation->isInRange(strongCrafter, 7.0f)) {
+			StringIdChatParameter param("ui", "sui_out_of_range_prose"); // You have gone out of range of %TT, closing interface.
+			param.setTT(strongStation->getObjectID());
+			strongCrafter->sendSystemMessage(param);
+			return invalidSession();
+		}
+	}
+
+	return true;
+}
+
 int CraftingSessionImplementation::startSession() {
+	if (!validateSession()) {
+		return 1;
+	}
+
 	// crafter and craftingTool locked already in initializeSession
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
@@ -77,13 +134,10 @@ int CraftingSessionImplementation::startSession() {
 	/// Get filtered schematic list based on tool type and complexity
 	currentSchematicList.removeAll();
 
-	currentSchematicList =
-			crafterGhost->filterSchematicList(crafter,
-			craftingTool->getToolTabs(), complexityLevel);
+	currentSchematicList = crafterGhost->filterSchematicList(crafter, craftingTool->getToolTabs(), complexityLevel);
 
 	/// DPlay9 ***********************************
-	PlayerObjectDeltaMessage9* dplay9 =
-			new PlayerObjectDeltaMessage9(crafterGhost);
+	PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(crafterGhost);
 	dplay9->setExperimentationEnabled(craftingStation != nullptr);
 	dplay9->setCraftingState(1);
 
@@ -98,8 +152,7 @@ int CraftingSessionImplementation::startSession() {
 	// End dplay9***********************************
 
 	/// Object Controller Message 102 - Schematic List
-	ObjectControllerMessage* ocm = new ObjectControllerMessage(
-			crafter->getObjectID(), 0x0B, 0x102);
+	ObjectControllerMessage* ocm = new ObjectControllerMessage(crafter->getObjectID(), 0x0B, 0x102);
 
 	ocm->insertLong(craftingTool->getObjectID());
 
@@ -110,7 +163,6 @@ int CraftingSessionImplementation::startSession() {
 
 	ocm->insertInt(currentSchematicList.size());
 	for (int i = 0; i < currentSchematicList.size(); ++i) {
-
 		DraftSchematic* draftSchematic = currentSchematicList.get(i).get();
 
 		ocm->insertInt(draftSchematic->getClientObjectCRC());
@@ -161,7 +213,9 @@ int CraftingSessionImplementation::cancelSessionCommand() {
 }
 
 int CraftingSessionImplementation::clearSession() {
-	Locker slocker(_this.getReferenceUnsafeStaticCast());
+	auto session = _this.getReferenceUnsafeStaticCast();
+
+	Locker slocker(session);
 
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
@@ -170,7 +224,6 @@ int CraftingSessionImplementation::clearSession() {
 	ManagedReference<TangibleObject*> prototype = this->prototype.get();
 
 	if (manufactureSchematic != nullptr) {
-
 		Locker locker(manufactureSchematic);
 
 		if (manufactureSchematic->getParent() == craftingTool) {
@@ -186,8 +239,15 @@ int CraftingSessionImplementation::clearSession() {
 		Locker locker2(craftingTool);
 
 		// Remove all items that aren't the prototype
-		while (craftingTool->getContainerObjectsSize() > 1) {
-			craftingTool->getContainerObject(1)->destroyObjectFromWorld(true);
+		for (int i = craftingTool->getContainerObjectsSize() - 1; i > 0; --i) {
+			auto object = craftingTool->getContainerObject(i);
+
+			if (object == nullptr)
+				continue;
+
+			Locker objLock(object, session);
+
+			object->destroyObjectFromWorld(true);
 		}
 
 		Reference<SceneObject*> craftingComponents = craftingTool->getSlottedObject("crafted_components");
@@ -199,12 +259,19 @@ int CraftingSessionImplementation::clearSession() {
 		}
 
 		if (prototype != nullptr) {
-
-			Locker locker3(prototype);
+			Locker locker3(prototype, session);
 
 			if (craftingTool->isReady()) {
-
 				if (prototype->getParent() == craftingTool) {
+					// After assembly the persistent crafted_components pair lives in the
+					// prototype, not the tool, so the slot check above finds nothing; and the
+					// prototype is transient, so destroyObjectFromWorld deletes no rows. A
+					// cancel/abort/disconnect after assembly therefore stranded the pair in the
+					// database, and a station prototype's own persistent ingredient_hopper with
+					// it. Delete everything persistent under the prototype BEFORE
+					// destroyObjectFromWorld.
+					cascadeTransientPrototypeFromDatabase(prototype);
+
 					prototype->destroyObjectFromWorld(true);
 				}
 
@@ -225,25 +292,24 @@ void CraftingSessionImplementation::closeCraftingWindow(int clientCounter, bool 
 	ManagedReference<PlayerObject*> crafterGhost = this->crafterGhost.get();
 	ObjectControllerMessage* objMsg = nullptr;
 
-	//These two packets deal with the hopper
-	if(wasCraftSuccess) {
-			objMsg = new ObjectControllerMessage(
-					crafter->getObjectID(), 0x1B, 0x010C);
-			objMsg->insertInt(0x10A);
-			objMsg->insertInt(1);
-			objMsg->insertByte(clientCounter);
+	// These two packets deal with the hopper
+	if (wasCraftSuccess) {
+		objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x010C);
+		objMsg->insertInt(0x10A);
+		objMsg->insertInt(1);
+		objMsg->insertByte(clientCounter);
 
-			crafter->sendMessage(objMsg);
+		crafter->sendMessage(objMsg);
 
-			objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x010C);
-			objMsg->insertInt(0x10A);
-			objMsg->insertInt(0);
-			objMsg->insertByte(clientCounter);
+		objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x010C);
+		objMsg->insertInt(0x10A);
+		objMsg->insertInt(0);
+		objMsg->insertByte(clientCounter);
 
-			crafter->sendMessage(objMsg);
+		crafter->sendMessage(objMsg);
 	}
 
-	//The actual window close command
+	// The actual window close command
 	objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x01C2);
 	objMsg->insertByte(clientCounter);
 
@@ -259,17 +325,20 @@ void CraftingSessionImplementation::sendSlotMessage(int counter, int message) {
 
 	// Object Controller ********************************************
 	// Send Bad Slot message
-	ObjectControllerMessage* objMsg = new ObjectControllerMessage(
-			crafter->getObjectID(), 0x1B, 0x010C);
+	ObjectControllerMessage* objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x010C);
 	objMsg->insertInt(0x107);
 	objMsg->insertInt(message);
 	objMsg->insertByte(counter);
 
 	crafter->sendMessage(objMsg);
-	//End Object Controller ******************************************
+	// End Object Controller ******************************************
 }
 
 void CraftingSessionImplementation::selectDraftSchematic(int index) {
+	if (!validateSession()) {
+		return;
+	}
+
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
 	ManagedReference<PlayerObject*> crafterGhost = this->crafterGhost.get();
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
@@ -302,7 +371,6 @@ void CraftingSessionImplementation::selectDraftSchematic(int index) {
 		Locker locker(craftingTool);
 
 		if (createSessionObjects(draftschematic)) {
-
 			if (prototype == nullptr) {
 				crafter->sendSystemMessage("@ui_craft:err_no_prototype");
 				closeCraftingWindow(0, false);
@@ -312,8 +380,7 @@ void CraftingSessionImplementation::selectDraftSchematic(int index) {
 
 			// Dplay9 ********************************************************
 			// Sets the Crafting state to 2, which is the Resource screen
-			PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(
-					crafter->getPlayerObject());
+			PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(crafter->getPlayerObject());
 			dplay9->setExperimentationPoints(0xFFFFFFFF);
 			dplay9->setCraftingState(2);
 			dplay9->close();
@@ -332,7 +399,6 @@ void CraftingSessionImplementation::selectDraftSchematic(int index) {
 }
 
 bool CraftingSessionImplementation::createSessionObjects(DraftSchematic* draftSchematic) {
-
 	if (createManufactureSchematic(draftSchematic))
 		return createPrototypeObject(draftSchematic);
 	else
@@ -344,8 +410,7 @@ bool CraftingSessionImplementation::createManufactureSchematic(DraftSchematic* d
 	ManagedReference<PlayerObject*> crafterGhost = this->crafterGhost.get();
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
 
-	manufactureSchematic =
-			 (draftschematic->createManufactureSchematic(craftingTool)).castTo<ManufactureSchematic*>();
+	manufactureSchematic = (draftschematic->createManufactureSchematic(craftingTool)).castTo<ManufactureSchematic*>();
 
 	auto schematic = manufactureSchematic.get();
 
@@ -358,7 +423,7 @@ bool CraftingSessionImplementation::createManufactureSchematic(DraftSchematic* d
 
 	TransactionLog trx(crafter, craftingTool, schematic, TrxCode::CRAFTINGSESSION);
 	craftingTool->transferObject(schematic, 0x4, true);
-	//manufactureSchematic->sendTo(crafter, true);
+	// manufactureSchematic->sendTo(crafter, true);
 
 	if (crafterGhost != nullptr && crafterGhost->getDebug()) {
 		crafter->sendSystemMessage("ManufactureSchematic Created");
@@ -368,17 +433,37 @@ bool CraftingSessionImplementation::createManufactureSchematic(DraftSchematic* d
 }
 
 bool CraftingSessionImplementation::createPrototypeObject(DraftSchematic* draftschematic) {
+	if (!validateSession()) {
+		return false;
+	}
+
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
 	ManagedReference<PlayerObject*> crafterGhost = this->crafterGhost.get();
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
 
 	// Remove all items, incase there are any
-	while (craftingTool->getContainerObjectsSize() > 0) {
-		craftingTool->getContainerObject(0)->destroyObjectFromWorld(true);
+	int toolSize = craftingTool->getContainerObjectsSize();
+
+	for (int i = toolSize - 1; i >= 0; --i) {
+		auto object = craftingTool->getContainerObject(i);
+
+		if (object != nullptr) {
+			Locker clock(object, craftingTool);
+			object->destroyObjectFromWorld(true);
+		}
 	}
 
-	prototype = (crafter->getZoneServer()->createObject(
-			draftschematic->getTanoCRC(), 0)).castTo<TangibleObject*>();
+	if (crafter == nullptr) {
+		return false;
+	}
+
+	auto zoneServer = crafter->getZoneServer();
+
+	if (zoneServer == nullptr) {
+		return false;
+	}
+
+	prototype = (zoneServer->createObject(draftschematic->getTanoCRC(), 0)).castTo<TangibleObject*>();
 
 	ManagedReference<TangibleObject*> strongPrototype = prototype.get();
 
@@ -405,6 +490,10 @@ bool CraftingSessionImplementation::createPrototypeObject(DraftSchematic* drafts
 }
 
 void CraftingSessionImplementation::sendIngredientForUIListen() {
+	if (!validateSession()) {
+		return;
+	}
+
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
 	ManagedReference<PlayerObject*> crafterGhost = this->crafterGhost.get();
@@ -421,11 +510,10 @@ void CraftingSessionImplementation::sendIngredientForUIListen() {
 	}
 
 	// Object Controller w/ Ingredients ***************************
-	ObjectControllerMessage* objMsg = new ObjectControllerMessage(
-			crafter->getObjectID(), 0x1B, 0x0103);
-	objMsg->insertLong(craftingTool->getObjectID()); // Crafting Tool Object ID
-	objMsg->insertLong(manufactureSchematic->getObjectID());// Manufacture Schematic Object ID
-	objMsg->insertLong(prototype->getObjectID()); // Crafting Tangible Object ID
+	ObjectControllerMessage* objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x0103);
+	objMsg->insertLong(craftingTool->getObjectID());		 // Crafting Tool Object ID
+	objMsg->insertLong(manufactureSchematic->getObjectID()); // Manufacture Schematic Object ID
+	objMsg->insertLong(prototype->getObjectID());			 // Crafting Tangible Object ID
 	objMsg->insertInt(2);
 	objMsg->insertByte(allowFactory); // set to 1 to allow create manufact schematic, 0 to prevent it.
 
@@ -451,6 +539,10 @@ void CraftingSessionImplementation::sendIngredientForUIListen() {
 }
 
 void CraftingSessionImplementation::addIngredient(TangibleObject* tano, int slot, int clientCounter) {
+	if (!validateSession()) {
+		return;
+	}
+
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
 	ManagedReference<PlayerObject*> crafterGhost = this->crafterGhost.get();
@@ -473,18 +565,33 @@ void CraftingSessionImplementation::addIngredient(TangibleObject* tano, int slot
 		return;
 	}
 
-	if (tano == nullptr) {
+	if (tano == nullptr || tano->getObjectID() == craftingTool->getObjectID()) {
 		sendSlotMessage(clientCounter, IngredientSlot::INVALIDINGREDIENT);
 		return;
 	}
 
-	SceneObject* inventory = crafter->getSlottedObject("inventory");
+	if (tano->isCraftingTool()) {
+		auto craftingTool = dynamic_cast<CraftingTool*>(tano);
+
+		if (craftingTool == nullptr || !craftingTool->isReady()) {
+			sendSlotMessage(clientCounter, IngredientSlot::INVALIDINGREDIENT);
+			return;
+		}
+	}
+
+	auto inventory = crafter->getInventory();
+
 	if (inventory == nullptr) {
 		sendSlotMessage(clientCounter, IngredientSlot::NOINVENTORY);
 		return;
 	}
 
 	Locker locker(tano);
+
+	if (tano->getRootParent() == nullptr) {
+		sendSlotMessage(clientCounter, IngredientSlot::INVALIDINGREDIENT);
+		return;
+	}
 
 	/// Check if item is on the player, but not in a crafting tool
 	/// Or if the item is in a crafting station to prevent some duping
@@ -495,16 +602,15 @@ void CraftingSessionImplementation::addIngredient(TangibleObject* tano, int slot
 
 	ManagedReference<SceneObject*> objectsParent = tano->getParent().get();
 
-	if (objectsParent == nullptr || !objectsParent->checkContainerPermission(crafter, ContainerPermissions::MOVEOUT)){
+	if (objectsParent == nullptr || !objectsParent->checkContainerPermission(crafter, ContainerPermissions::MOVEOUT)) {
 		sendSlotMessage(clientCounter, IngredientSlot::INVALIDINGREDIENT);
 		return;
 	}
 
-
 	ManagedReference<SceneObject*> craftingComponentsSatchel = craftingTool->getCraftedComponentsSatchel();
 
 	// Lock the craft and satchel as well
-	//Locker crossSatcheLock(craftingComponentsSatchel,crafter);
+	// Locker crossSatcheLock(craftingComponentsSatchel,crafter);
 	// crafter is pre-locked before entering this method, satchel::trasnferObject is thread safe
 
 	Locker mlocker(manufactureSchematic);
@@ -519,6 +625,10 @@ void CraftingSessionImplementation::addIngredient(TangibleObject* tano, int slot
 }
 
 void CraftingSessionImplementation::removeIngredient(TangibleObject* tano, int slotUpdated, int clientCounter) {
+	if (!validateSession()) {
+		return;
+	}
+
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
 	ManagedReference<PlayerObject*> crafterGhost = this->crafterGhost.get();
 	ManagedReference<ManufactureSchematic*> manufactureSchematic = this->manufactureSchematic.get();
@@ -558,8 +668,7 @@ void CraftingSessionImplementation::removeIngredient(TangibleObject* tano, int s
 	if (result == IngredientSlot::OK) {
 		// Object Controller ********************************************
 		// Updates the screen with the resource removal
-		ObjectControllerMessage* objMsg = new ObjectControllerMessage(
-				crafter->getObjectID(), 0x1B, 0x010C);
+		ObjectControllerMessage* objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x010C);
 		objMsg->insertInt(0x108);
 		objMsg->insertInt(0);
 		objMsg->insertByte(clientCounter);
@@ -574,6 +683,12 @@ void CraftingSessionImplementation::removeIngredient(TangibleObject* tano, int s
 }
 
 void CraftingSessionImplementation::nextCraftingStage(int clientCounter) {
+	if (!validateSession()) {
+		return;
+	}
+
+	// info(true) << "CraftingSessionImplementation::nextCraftingStage -- Client Counter: " << clientCounter << " State: " << state;
+
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
 	ManagedReference<ManufactureSchematic*> manufactureSchematic = this->manufactureSchematic.get();
 	ManagedReference<TangibleObject*> prototype = this->prototype.get();
@@ -590,7 +705,6 @@ void CraftingSessionImplementation::nextCraftingStage(int clientCounter) {
 
 	// Make sure all the require resources are there, if not, return them to inventory and close tool
 	if (!manufactureSchematic->isAssembled() && !manufactureSchematic->isReadyForAssembly()) {
-
 		sendSlotMessage(clientCounter, IngredientSlot::PARTIALASSEMBLE);
 		return;
 	}
@@ -608,30 +722,30 @@ void CraftingSessionImplementation::nextCraftingStage(int clientCounter) {
 	manufactureSchematic->setAssembled();
 
 	if (state == 2) {
-
 		initialAssembly(clientCounter);
 
 	} else if (state == 3) {
-
 		finishAssembly(clientCounter);
 
 	} else if (state == 4) {
-
 		finishStage1(clientCounter);
 		finishStage2(clientCounter);
 		state = 6;
 
 	} else if (state == 5) {
-
 		finishStage1(clientCounter);
 
 	} else if (state == 6) {
-
 		finishStage2(clientCounter);
 	}
 }
 
 void CraftingSessionImplementation::initialAssembly(int clientCounter) {
+#ifdef DEBUG_CRAFTING_SESSION
+	info(true) << "========== CraftingSessionImplementation::initialAssembly ===========";
+	info(true) << "Client Counter: " << clientCounter;
+#endif
+
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
 	ManagedReference<PlayerObject*> crafterGhost = this->crafterGhost.get();
@@ -665,35 +779,61 @@ void CraftingSessionImplementation::initialAssembly(int clientCounter) {
 	}
 
 	Locker locker(prototype);
-	//Set initial crafting percentages
+
+	// Set initial crafting percentages
 	craftingManager->setInitialCraftingValues(prototype, manufactureSchematic, assemblyResult);
-	//prototype->setInitialCraftingValues(manufactureSchematic, assemblyResult);
+	// prototype->setInitialCraftingValues(manufactureSchematic, assemblyResult);
 
 	Reference<CraftingValues*> craftingValues = manufactureSchematic->getCraftingValues();
 	craftingValues->setManufactureSchematic(manufactureSchematic);
 	craftingValues->setPlayer(crafter);
 
-	for (int i = 0; i < manufactureSchematic->getSlotCount(); ++i) {
+	if (prototype->isWeaponObject()) {
+		unsigned int type = prototype->getClientGameObjectType();
 
-		ComponentSlot* compSlot = cast<ComponentSlot*>(manufactureSchematic->getSlot(i));
-		if (compSlot == nullptr)
-			continue;
+		if (type == SceneObjectType::PISTOL || type == SceneObjectType::CARBINE || type == SceneObjectType::RIFLE) {
+			uint32 tanoCRC = prototype->getClientObjectCRC();
 
-		ManagedReference<TangibleObject*> tano = compSlot->getPrototype();
-		if (tano == nullptr)
-			continue;
+			for (int i = 0; i < manufactureSchematic->getSlotCount(); ++i) {
+				ComponentSlot* compSlot = cast<ComponentSlot*>(manufactureSchematic->getSlot(i));
 
-		uint32 tanoCRC = prototype->getClientObjectCRC();
-		uint32 visSlot = draftSchematic->getAppearance(i).hashCode();
+				if (compSlot == nullptr) {
+					continue;
+				}
 
-		// we know that we can only have one component per hardpoint slot, so don't worry about checking them
-		if (visSlot > 0) {
-			Vector<uint32> ids = ComponentMap::instance()->getVisibleCRC(tanoCRC, visSlot);
-			int size = ids.size();
+				ManagedReference<TangibleObject*> compTano = compSlot->getPrototype();
 
-			if (size > 0) {
-				int index = System::random(size - 1);
-				prototype->addVisibleComponent(ids.get(index), false);
+				if (compTano == nullptr) {
+					continue;
+				}
+
+				const String& slotName = compSlot->getSlotName();
+
+				if (slotName.isEmpty()) {
+					continue;
+				}
+
+				const auto& ids = ComponentMap::instance()->getVisibleCRC(tanoCRC, slotName.hashCode());
+
+				if (ids.size() == 0) {
+					continue;
+				}
+
+				uint32 compCrc = compTano->getClientObjectCRC();
+
+				for (int ii = 0; ii < ids.size(); ++ii) {
+					uint32 key = ids.elementAt(ii).getKey();
+					uint32 val = ids.elementAt(ii).getValue();
+
+					if (key == 0 || val == 0) {
+						continue;
+					}
+
+					if (slotName == "stock" || compCrc == key) {
+						prototype->addVisibleComponent(val, false);
+						break;
+					}
+				}
 			}
 		}
 	}
@@ -704,13 +844,14 @@ void CraftingSessionImplementation::initialAssembly(int clientCounter) {
 	}
 
 	// Flag to get the experimenting window
-	if (craftingStation != nullptr && (craftingValues->getVisibleExperimentalPropertyTitleSize() > 0 || manufactureSchematic->allowFactoryRun()))
+	if (craftingStation != nullptr && (craftingValues->getTotalVisibleAttributeGroups() > 0 || manufactureSchematic->allowFactoryRun()))
 		// Assemble with Experimenting
 		state = 3;
-
 	else
 		// Assemble without Experimenting
 		state = 4;
+
+	// info(true) << "State = " << state << " Total Experimentation Points = " << experimentationPointsTotal;
 
 	// Start DPLAY9 ***********************************************************
 	// Updates the stage of crafting, sets the number of experimentation points
@@ -725,6 +866,7 @@ void CraftingSessionImplementation::initialAssembly(int clientCounter) {
 	// Set Crafter name and generate serial number
 	String name = crafter->getFirstName();
 	prototype->setCraftersName(name);
+	prototype->setCraftersID(crafter->getObjectID());
 
 	String serial = craftingManager->generateSerial();
 	prototype->setSerialNumber(serial);
@@ -737,19 +879,28 @@ void CraftingSessionImplementation::initialAssembly(int clientCounter) {
 	addWeaponDots();
 
 	// Set default customization
-	SharedTangibleObjectTemplate* templateData =
-			cast<SharedTangibleObjectTemplate*>(prototype->getObjectTemplate());
+	SharedTangibleObjectTemplate* templateData = cast<SharedTangibleObjectTemplate*>(prototype->getObjectTemplate());
+
 	if (templateData == nullptr) {
 		error("No template for: " + String::valueOf(prototype->getServerObjectCRC()));
 		return;
 	}
 
-	AssetCustomizationManagerTemplate::instance()->getCustomizationVariables(templateData->getAppearanceFilename().hashCode(), variables, true);
+	VectorMap<String, Reference<CustomizationVariable*> > colorVariables;
+	AssetCustomizationManagerTemplate::instance()->getCustomizationVariables(templateData->getAppearanceFilename().hashCode(), colorVariables, true);
 
-	for (int i = 0; i < variables.size(); ++i) {
-		Reference<RangedIntCustomizationVariable*> var = cast<RangedIntCustomizationVariable*>(variables.get(i).get());
+	for (int i = 0; i < colorVariables.size(); ++i) {
+		String varKey = colorVariables.elementAt(i).getKey();
+
+		if (prototype->isDroidDeedObject() && varKey == "/private/index_color_0")
+			continue;
+
+		const Reference<RangedIntCustomizationVariable*> var = cast<RangedIntCustomizationVariable*>(colorVariables.get(i).get());
+
 		if (var != nullptr) {
-			prototype->setCustomizationVariable(variables.elementAt(i).getKey(), var->getDefaultValue());
+			prototype->setCustomizationVariable(varKey, var->getDefaultValue());
+
+			variables.put(varKey, var.get());
 		}
 	}
 
@@ -757,8 +908,7 @@ void CraftingSessionImplementation::initialAssembly(int clientCounter) {
 
 	// Start DMSCO3 ***********************************************************
 	// Sends the updated values to the crafting screen
-	ManufactureSchematicObjectDeltaMessage3* dMsco3 =
-			new ManufactureSchematicObjectDeltaMessage3(manufactureSchematic);
+	ManufactureSchematicObjectDeltaMessage3* dMsco3 = new ManufactureSchematicObjectDeltaMessage3(manufactureSchematic);
 	dMsco3->updateCraftingValues(manufactureSchematic);
 	dMsco3->updateComplexity(manufactureSchematic->getComplexity());
 
@@ -769,10 +919,10 @@ void CraftingSessionImplementation::initialAssembly(int clientCounter) {
 
 	// Start DMSCO7 ***********************************************************
 	// Sends the experimental properties and experimental percentages
-	ManufactureSchematicObjectDeltaMessage7* dMsco7 =
-			new ManufactureSchematicObjectDeltaMessage7(manufactureSchematic);
+	ManufactureSchematicObjectDeltaMessage7* dMsco7 = new ManufactureSchematicObjectDeltaMessage7(manufactureSchematic);
 
 	dMsco7->updateForAssembly(manufactureSchematic, experimentalFailureRate);
+
 	if (custpoints > 0)
 		dMsco7->updateCustomizationOptions(&variables, custpoints);
 
@@ -783,8 +933,7 @@ void CraftingSessionImplementation::initialAssembly(int clientCounter) {
 
 	// Start DTANO3 ***********************************************************
 	// Updates the Complexity and the condition
-	TangibleObjectDeltaMessage3* dtano3 = new TangibleObjectDeltaMessage3(
-			prototype);
+	TangibleObjectDeltaMessage3* dtano3 = new TangibleObjectDeltaMessage3(prototype);
 	dtano3->updateComplexity();
 	dtano3->updateMaxCondition();
 	dtano3->close();
@@ -792,11 +941,9 @@ void CraftingSessionImplementation::initialAssembly(int clientCounter) {
 	crafter->sendMessage(dtano3);
 	// End DTANO3 *************************************************************
 
-
 	// Start Object Controller *******************************************
 	// Send the results
-	ObjectControllerMessage* objMsg = new ObjectControllerMessage(
-			crafter->getObjectID(), 0x1B, 0x01BE);
+	ObjectControllerMessage* objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x01BE);
 	objMsg->insertInt(0x109);
 
 	objMsg->insertInt(assemblyResult); // Assembly Results
@@ -810,7 +957,6 @@ void CraftingSessionImplementation::initialAssembly(int clientCounter) {
 
 	// Remove all resources - Not recovering them
 	if (assemblyResult == CraftingManager::CRITICALFAILURE) {
-
 		createPrototypeObject(draftSchematic);
 
 		state = 2;
@@ -820,8 +966,7 @@ void CraftingSessionImplementation::initialAssembly(int clientCounter) {
 
 		// Start Dplay9 **************************************
 		// Reset crafting state
-		PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(
-				crafter->getPlayerObject());
+		PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(crafter->getPlayerObject());
 		dplay9->setExperimentationPoints(0xFFFFFFFF);
 		dplay9->setCraftingState(state);
 
@@ -831,13 +976,16 @@ void CraftingSessionImplementation::initialAssembly(int clientCounter) {
 		// End DPLAY9 ****************************************
 
 	} else {
-
 		crafterGhost->decreaseSchematicUseCount(draftSchematic);
 	}
 
 	if (crafterGhost != nullptr && crafterGhost->getDebug()) {
 		crafter->sendSystemMessage(craftingValues->toString());
 	}
+
+#ifdef DEBUG_CRAFTING_SESSION
+	info(true) << "========== END CraftingSessionImplementation::initialAssembly ===========";
+#endif
 }
 
 void CraftingSessionImplementation::finishAssembly(int clientCounter) {
@@ -845,8 +993,7 @@ void CraftingSessionImplementation::finishAssembly(int clientCounter) {
 
 	// Start Dplay9 **************************************
 	// Move crafting to State 4
-	PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(
-			crafter->getPlayerObject());
+	PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(crafter->getPlayerObject());
 	dplay9->setCraftingState(4);
 	state = 4;
 	dplay9->close();
@@ -855,8 +1002,7 @@ void CraftingSessionImplementation::finishAssembly(int clientCounter) {
 	// End DPLAY9
 
 	// Start Object Controller **************************************
-	ObjectControllerMessage* objMsg = new ObjectControllerMessage(
-			crafter->getObjectID(), 0x1B, 0x01BE);
+	ObjectControllerMessage* objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x01BE);
 	objMsg->insertInt(0x109);
 	objMsg->insertInt(4);
 
@@ -866,7 +1012,20 @@ void CraftingSessionImplementation::finishAssembly(int clientCounter) {
 	// End Object Controller **************************************
 }
 
+
 void CraftingSessionImplementation::experiment(int rowsAttempted, const String& expAttempt, int clientCounter) {
+	// Player and session are pre-locked coming in
+
+	// Checks to ensure all the variables are no null or ends the session
+	if (!validateSession()) {
+		return;
+	}
+
+#ifdef DEBUG_EXPERIMENTATION
+	info(true) << "\n\nCraftingSessionImplementation::experiment - Total Experimental Points: " << experimentationPointsTotal << " Total Points Used: " << experimentationPointsUsed;
+	info(true) << "Rows Attempted: " << rowsAttempted << " Experimental Group: " << expAttempt << " Client Counter: " << clientCounter;
+#endif // DEBUG_EXPERIMENTATION
+
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
 	ManagedReference<PlayerObject*> crafterGhost = this->crafterGhost.get();
@@ -884,45 +1043,71 @@ void CraftingSessionImplementation::experiment(int rowsAttempted, const String& 
 		return;
 	}
 
-	Locker locker(craftingTool);
-	Locker locker2(manufactureSchematic);
-	Locker locker3(prototype);
+	// Lock the manufacturing schematic
+	Locker schematicClock(manufactureSchematic, crafter);
 
 	StringTokenizer tokenizer(expAttempt);
 
 	int rowEffected, pointsAttempted, failure;
 	int lowestExpSuccess = 0;
 
-	//lastExperimentationTimestamp = Time::currentNanoTime();
-
 	Reference<CraftingValues*> craftingValues = manufactureSchematic->getCraftingValues();
 	craftingValues->clear();
-	int numberOfRows = craftingValues->getVisibleExperimentalPropertyTitleSize();
+
+	int numberOfRows = craftingValues->getTotalVisibleAttributeGroups();
+
 	if (rowsAttempted > numberOfRows || rowsAttempted < 1) {
+		error() << "Crafter attempted to experiment on an invalid number of rows - Crafter: " << crafter->getDisplayedName() << " ID: " << crafter->getObjectID() << " Rows Attempted: " << rowsAttempted;
+
 		cancelSession();
 		return;
 	}
+
+	// Lock the prototype
+	Locker prototypeClock(prototype, crafter);
+
 	// Loop through all the lines of experimentation
 	for (int i = 0; i < rowsAttempted; ++i) {
-
 		rowEffected = tokenizer.getIntToken();
 		pointsAttempted = tokenizer.getIntToken();
-		// check for hack attempts
-		if (pointsAttempted > (experimentationPointsTotal - experimentationPointsUsed) || pointsAttempted < 1 || rowEffected < 0 || rowEffected > (numberOfRows - 1)){
+
+		// Get the amount of points experimentation points the player has remaining
+		int totalRemainingPoints = (experimentationPointsTotal - experimentationPointsUsed);
+
+#ifdef DEBUG_EXPERIMENTATION
+		info(true) << "Points attempted for Row #" << i << " Points to use: " << pointsAttempted << " Current Remaining Experimentation Points: " << totalRemainingPoints;
+#endif // DEBUG_EXPERIMENTATION
+
+		// Player is out of points, break the loop or experimentation was attempted twice in succession
+		if (totalRemainingPoints <= 0 || pointsAttempted > totalRemainingPoints) {
+			error() << "Crafter Attempted to use too many Experimentation Points - Crafter: " << crafter->getDisplayedName() << " ID: " << crafter->getObjectID() <<
+				" Prototype: " << prototype->getDisplayedName() << " ID: " << prototype->getObjectID();
+			break;
+		}
+
+		// Check for odd values for points attempted or the row. Also make sure the row affected is within range of possible number of rows
+		if (pointsAttempted < 1 || rowEffected < 0 || rowEffected > (numberOfRows - 1)) {
+			error() << "Invalid points or row value during experimentation - Crafter: " << crafter->getDisplayedName() << " ID: " << crafter->getObjectID() <<
+				" Prototype: " << prototype->getDisplayedName() << " ID: " << prototype->getObjectID();
+
 			cancelSession();
 			return;
 		}
+
 		experimentationPointsUsed += pointsAttempted;
+
 		// Each line gets it's own rolls
 		// Calcualte a new failure rate for each line of experimentation
-		failure = craftingManager->calculateExperimentationFailureRate(crafter,
-				manufactureSchematic, pointsAttempted);
+		failure = craftingManager->calculateExperimentationFailureRate(crafter, manufactureSchematic, pointsAttempted);
 
 		if (experimentationPointsUsed <= experimentationPointsTotal) {
 			// Set the experimentation result ie:  Amazing Success
 			experimentationResult = craftingManager->calculateExperimentationSuccess(crafter, manufactureSchematic->getDraftSchematic(), failure);
 
 			if (experimentationResult != CraftingManager::AMAZINGSUCCESS && craftingTool->getForceCriticalExperiment() > 0) {
+				// We are going to mutute the tool, lock it
+				Locker toolLock(craftingTool, crafter);
+
 				experimentationResult = CraftingManager::AMAZINGSUCCESS;
 				craftingTool->setForceCriticalExperiment(craftingTool->getForceCriticalExperiment() - 1);
 			}
@@ -935,21 +1120,23 @@ void CraftingSessionImplementation::experiment(int rowsAttempted, const String& 
 			return;
 		}
 
-		// Make sure to store the lowest roll to display (Effect the multiline rolls
-		if (lowestExpSuccess < experimentationResult)
+		// Make sure to store the lowest roll to display (Effect the multiline rolls)
+		if (lowestExpSuccess < experimentationResult) {
 			lowestExpSuccess = experimentationResult;
+		}
 
 		manufactureSchematic->increaseComplexity();
 		prototype->setComplexity(manufactureSchematic->getComplexity());
 
 		// Do the experimenting - sets new percentages
-		craftingManager->experimentRow(manufactureSchematic, craftingValues, rowEffected,
-				pointsAttempted, failure, experimentationResult);
+		craftingManager->experimentRow(manufactureSchematic, craftingValues, rowEffected, pointsAttempted, failure, experimentationResult);
 
+#ifdef DEBUG_EXPERIMENTATION
+		info(true) << "Successful Experimentation for Row #" << i << " Using " << pointsAttempted << " points. NEW Remaining Experimentation Points: " << (experimentationPointsTotal - experimentationPointsUsed);
+#endif // DEBUG_EXPERIMENTATION
 	}
 
-	manufactureSchematic->setExperimentingCounter(
-			manufactureSchematic->getExperimentingCounter() + rowsAttempted);
+	manufactureSchematic->setExperimentingCounter(manufactureSchematic->getExperimentingCounter() + rowsAttempted);
 
 	// Use percentages to recalculate the values
 	craftingValues->recalculateValues(false);
@@ -957,46 +1144,49 @@ void CraftingSessionImplementation::experiment(int rowsAttempted, const String& 
 	// Update the Tano with new values
 	prototype->updateCraftingValues(manufactureSchematic->getCraftingValues(), false);
 
+	// Release the lock on the prototype
+	prototypeClock.release();
+
 	// Sets the result for display
 	experimentationResult = lowestExpSuccess;
 
-	// Start Player Object Delta **************************************
-	PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(
-			crafter->getPlayerObject());
-	dplay9->setExperimentationPoints(experimentationPointsTotal
-			- experimentationPointsUsed);
+	/*
+
+		Send Packets for experimentation updates
+
+	*/
+
+	// Player Object Delta Message 9
+	PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(crafter->getPlayerObject());
+	dplay9->setExperimentationPoints(experimentationPointsTotal - experimentationPointsUsed);
 	dplay9->close();
 
 	crafter->sendMessage(dplay9);
-	// End Player Object Delta **************************************
 
-
-	ManufactureSchematicObjectDeltaMessage3* dMsco3 =
-			new ManufactureSchematicObjectDeltaMessage3(
-					manufactureSchematic);
+	// Manufacturing Schematic Delta Message 3
+	ManufactureSchematicObjectDeltaMessage3* dMsco3 = new ManufactureSchematicObjectDeltaMessage3(manufactureSchematic);
 	dMsco3->updateComplexity(manufactureSchematic->getComplexity());
 	dMsco3->updateCraftingValues(manufactureSchematic);
 	dMsco3->close();
 
 	crafter->sendMessage(dMsco3);
 
-	ManufactureSchematicObjectDeltaMessage7* dMsco7 =
-			new ManufactureSchematicObjectDeltaMessage7(
-					manufactureSchematic);
+	// Manufacturing Schematic Delta Message 7
+	ManufactureSchematicObjectDeltaMessage7* dMsco7 = new ManufactureSchematicObjectDeltaMessage7(manufactureSchematic);
 	dMsco7->update9(manufactureSchematic, false);
 	dMsco7->close();
 
 	crafter->sendMessage(dMsco7);
 
-	TangibleObjectDeltaMessage3* dtano3 = new TangibleObjectDeltaMessage3(
-			prototype);
+	// Tangible Object Delta Message 3
+	TangibleObjectDeltaMessage3* dtano3 = new TangibleObjectDeltaMessage3(prototype);
 	dtano3->updateComplexity();
 	dtano3->close();
 
 	crafter->sendMessage(dtano3);
 
-	ObjectControllerMessage* objMsg = new ObjectControllerMessage(
-			crafter->getObjectID(), 0x1B, 0x0113);
+	// Object Controller Message
+	ObjectControllerMessage* objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x0113);
 	objMsg->insertInt(0x105);
 
 	objMsg->insertInt(experimentationResult); // Experimentation Result
@@ -1004,14 +1194,29 @@ void CraftingSessionImplementation::experiment(int rowsAttempted, const String& 
 
 	crafter->sendMessage(objMsg);
 
+	/*
+
+		END Packets for experimentation updates
+
+	*/
+
+	// Notify experimentation oberservers
 	crafter->notifyObservers(ObserverEventType::CRAFTINGEXPERIMENTATION, crafter, 0);
 
 	if (crafterGhost != nullptr && crafterGhost->getDebug()) {
 		crafter->sendSystemMessage(craftingValues->toString());
 	}
+
+#ifdef DEBUG_EXPERIMENTATION
+	info(true) << "END Experimentation Session\n\n";
+#endif // DEBUG_EXPERIMENTATION
 }
 
 void CraftingSessionImplementation::customization(const String& name, byte templateChoice, int schematicCount, const String& customizationString) {
+	if (!validateSession()) {
+		return;
+	}
+
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
 	ManagedReference<ManufactureSchematic*> manufactureSchematic = this->manufactureSchematic.get();
@@ -1027,7 +1232,7 @@ void CraftingSessionImplementation::customization(const String& name, byte templ
 		return;
 	}
 
-	//if (NameManager::instance()->isProfane(name)) {
+	// if (NameManager::instance()->isProfane(name)) {
 	//	player->sendSystemMessage("Your selected name has been declined because it may contain inappropriate language.  Close the 'customizing' window and try again");
 	//	return;
 	//}
@@ -1036,22 +1241,25 @@ void CraftingSessionImplementation::customization(const String& name, byte templ
 	Locker locker2(manufactureSchematic);
 	Locker locker3(prototype);
 
+	StringId protoNameID = *prototype->getObjectName();
+
 	if (templateChoice != 0xFF) {
+		Reference<DraftSchematic*> draftSchematic = manufactureSchematic->getDraftSchematic();
 
-		Reference<DraftSchematic*> draftSchematic =
-				manufactureSchematic->getDraftSchematic();
+		if (draftSchematic != nullptr && draftSchematic->getTemplateListSize() >= (int)templateChoice) {
+			String clientTemplate = draftSchematic->getTemplate((int)templateChoice);
+			String serverTemplate = clientTemplate.replaceAll("shared_", "");
 
-		if (draftSchematic != nullptr) {
-			if (draftSchematic->getTemplateListSize() >= (int) templateChoice) {
-				String chosenTemplate = draftSchematic->getTemplate((int) templateChoice);
-				uint32 clientCRC = chosenTemplate.hashCode();
-				prototype->setClientObjectCRC(clientCRC);
+			SharedObjectTemplate* shot = TemplateManager::instance()->getTemplate(serverTemplate.hashCode());
 
-				String minusShared = chosenTemplate.replaceAll("shared_","");
-				SharedObjectTemplate* newTemplate = TemplateManager::instance()->getTemplate(minusShared.hashCode());
-
-				prototype->loadTemplateData(newTemplate);
+			if (shot != nullptr) {
+				prototype->loadTemplateData(shot);
+				prototype->setObjectName(protoNameID, false);
 				prototype->updateCraftingValues(manufactureSchematic->getCraftingValues(), false);
+
+				if (!prototype->getSerialNumber().isEmpty()) {
+					prototype->setOptionBit(OptionBitmask::HASSERIAL, false);
+				}
 
 				prototype->sendDestroyTo(crafter);
 				prototype->sendTo(crafter, true);
@@ -1059,71 +1267,64 @@ void CraftingSessionImplementation::customization(const String& name, byte templ
 		}
 	}
 
-	if (schematicCount < 0 || schematicCount > 1000)
-		schematicCount = 1000;
+	String clientName = name;
 
-	manufactureSchematic->setManufactureLimit(schematicCount);
+	while (clientName.contains("\\#")) {
+		int index = clientName.indexOf("\\#");
+		String sub = "\\" + clientName.subString(index, index + 2);
 
-	StringTokenizer tokenizer(customizationString);
-	byte customizationindex, customizationvalue;
-	String customizationname = "";
-
-	//Database::escapeString(name);
-
-	//Remove color codes
-	String newName = name;
-	while (newName.contains("\\#")) {
-		int index = newName.indexOf("\\#");
-		String sub = "\\" + newName.subString(index, index + 2);
-		newName = newName.replaceFirst(sub,"");
+		clientName = clientName.replaceFirst(sub, "");
 	}
 
-	UnicodeString customName(newName);
+	if (clientName.isEmpty()) {
+		clientName = prototype->getDisplayedName();
+	}
+
+	UnicodeString customName = clientName;
+
 	prototype->setCustomObjectName(customName, false);
 
-	auto newObjectName = server::zone::objects::scene::variables::StringId(
-			prototype->getObjectNameStringIdFile(),
-			prototype->getObjectNameStringIdName());
-
-	/// Set Name
-	manufactureSchematic->setObjectName(newObjectName, false);
-
-	/// Set Manufacture Schematic Custom name
-	if (!newName.isEmpty())
-		manufactureSchematic->setCustomObjectName(customName, false);
-
-	while (tokenizer.hasMoreTokens()) {
-
-		customizationindex = (byte) tokenizer.getIntToken();
-
-		customizationname = variables.elementAt(customizationindex).getKey();
-
-		customizationvalue = (byte) tokenizer.getIntToken();
-
-		prototype->setCustomizationVariable(customizationname,
-				customizationvalue);
+	if (schematicCount < 0 || schematicCount > 1000) {
+		schematicCount = 1000;
 	}
 
-	TangibleObjectDeltaMessage3* dtano3 =
-			new TangibleObjectDeltaMessage3(prototype);
-	dtano3->updateCustomName(newName);
+	manufactureSchematic->setManufactureLimit(schematicCount);
+	manufactureSchematic->setObjectName(protoNameID, false);
+	manufactureSchematic->setCustomObjectName(clientName, false);
+
+	StringTokenizer tokenizer(customizationString);
+
+	while (tokenizer.hasMoreTokens()) {
+		byte customizationindex = (byte)tokenizer.getIntToken();
+
+		if (tokenizer.hasMoreTokens()) {
+			byte customizationvalue = (byte)tokenizer.getIntToken();
+
+			String customizationname = variables.elementAt(customizationindex).getKey();
+
+			prototype->setCustomizationVariable(customizationname, customizationvalue);
+		}
+	}
+
+	auto dtano3 = new TangibleObjectDeltaMessage3(prototype);
+
+	dtano3->updateCustomName(customName);
+	dtano3->updateOptionsBitmask();
 	dtano3->updateCustomizationString();
 	dtano3->close();
 
 	crafter->sendMessage(dtano3);
 
-	ManufactureSchematicObjectDeltaMessage3 * dMsco3 =
-			new ManufactureSchematicObjectDeltaMessage3(
-					manufactureSchematic);
-	dMsco3->updateName(newName);
+	auto dMsco3 = new ManufactureSchematicObjectDeltaMessage3(manufactureSchematic);
+
+	dMsco3->updateName(clientName);
 	dMsco3->updateCondition(schematicCount);
 	dMsco3->close();
 
 	crafter->sendMessage(dMsco3);
 
-	//Object Controller
-	ObjectControllerMessage* objMsg = new ObjectControllerMessage(
-			crafter->getObjectID(), 0x1B, 0x010C);
+	auto objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x010C);
+
 	objMsg->insertInt(0x15A);
 	objMsg->insertInt(0);
 	objMsg->insertByte(0);
@@ -1136,16 +1337,14 @@ void CraftingSessionImplementation::customization(const String& name, byte templ
 void CraftingSessionImplementation::finishStage1(int clientCounter) {
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
 
-	PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(
-			crafter->getPlayerObject());
+	PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(crafter->getPlayerObject());
 	dplay9->setCraftingState(state);
 	dplay9->close();
 
 	crafter->sendMessage(dplay9);
 
-	//Object Controller
-	ObjectControllerMessage* objMsg = new ObjectControllerMessage(
-			crafter->getObjectID(), 0x1B, 0x01BE);
+	// Object Controller
+	ObjectControllerMessage* objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x01BE);
 	objMsg->insertInt(0x109);
 	objMsg->insertInt(4);
 	objMsg->insertByte(clientCounter);
@@ -1158,8 +1357,7 @@ void CraftingSessionImplementation::finishStage1(int clientCounter) {
 void CraftingSessionImplementation::finishStage2(int clientCounter) {
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
 
-	PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(
-			crafter->getPlayerObject());
+	PlayerObjectDeltaMessage9* dplay9 = new PlayerObjectDeltaMessage9(crafter->getPlayerObject());
 	dplay9->insertShort(5);
 	dplay9->insertInt(0xFFFFFFFF);
 	dplay9->setCraftingState(state);
@@ -1167,9 +1365,8 @@ void CraftingSessionImplementation::finishStage2(int clientCounter) {
 	dplay9->close();
 	crafter->sendMessage(dplay9);
 
-	//Object Controller
-	ObjectControllerMessage* objMsg = new ObjectControllerMessage(
-			crafter->getObjectID(), 0x1B, 0x010C);
+	// Object Controller
+	ObjectControllerMessage* objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x010C);
 	objMsg->insertInt(0x10A);
 	objMsg->insertInt(1);
 	objMsg->insertByte(clientCounter);
@@ -1192,21 +1389,16 @@ void CraftingSessionImplementation::createPrototype(int clientCounter, bool crea
 
 	Locker locker(manufactureSchematic);
 
-
-	if (manufactureSchematic->isAssembled()
-			&& !manufactureSchematic->isCompleted()) {
-
+	if (manufactureSchematic->isAssembled() && !manufactureSchematic->isCompleted()) {
 		closeCraftingWindow(clientCounter, true);
 
 		String xpType = manufactureSchematic->getDraftSchematic()->getXpType();
 		int xp = manufactureSchematic->getDraftSchematic()->getXpAmount();
 
 		if (createItem) {
-
 			startCreationTasks(manufactureSchematic->getComplexity() * 2, false);
 
 		} else {
-
 			// This is for practicing
 			startCreationTasks(manufactureSchematic->getComplexity() * 2, true);
 			xp = round(xp * 1.05f);
@@ -1218,7 +1410,6 @@ void CraftingSessionImplementation::createPrototype(int clientCounter, bool crea
 		manufactureSchematic->setCompleted();
 
 	} else {
-
 		closeCraftingWindow(clientCounter, false);
 
 		sendSlotMessage(clientCounter, IngredientSlot::WEIRDFAILEDMESSAGE);
@@ -1227,7 +1418,6 @@ void CraftingSessionImplementation::createPrototype(int clientCounter, bool crea
 	cancelSession();
 }
 
-
 void CraftingSessionImplementation::startCreationTasks(int timer, bool practice) {
 	ManagedReference<CraftingTool*> craftingTool = this->craftingTool.get();
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
@@ -1235,7 +1425,6 @@ void CraftingSessionImplementation::startCreationTasks(int timer, bool practice)
 	ManagedReference<ZoneServer*> server = crafter->getZoneServer();
 
 	if (server != nullptr) {
-
 		Locker locker(craftingTool);
 		craftingTool->setBusy();
 
@@ -1245,8 +1434,7 @@ void CraftingSessionImplementation::startCreationTasks(int timer, bool practice)
 		Reference<CreateObjectTask*> createObjectTask = new CreateObjectTask(crafter, craftingTool, practice);
 
 		while (timer > 0) {
-			updateToolCountdownTask = new UpdateToolCountdownTask(crafter,
-					craftingTool, timer);
+			updateToolCountdownTask = new UpdateToolCountdownTask(crafter, craftingTool, timer);
 			updateToolCountdownTask->schedule(timer2);
 			timer -= 5;
 			timer2 += 5000;
@@ -1264,6 +1452,10 @@ void CraftingSessionImplementation::startCreationTasks(int timer, bool practice)
 }
 
 void CraftingSessionImplementation::createManufactureSchematic(int clientCounter) {
+	if (!validateSession()) {
+		return;
+	}
+
 	ManagedReference<CreatureObject*> crafter = this->crafter.get();
 	ManagedReference<ManufactureSchematic*> manufactureSchematic = this->manufactureSchematic.get();
 	ManagedReference<TangibleObject*> prototype = this->prototype.get();
@@ -1283,12 +1475,9 @@ void CraftingSessionImplementation::createManufactureSchematic(int clientCounter
 		return;
 	}
 
-	if (manufactureSchematic->isAssembled()
-			&& !manufactureSchematic->isCompleted()) {
-
-		//Object Controller
-		ObjectControllerMessage* objMsg = new ObjectControllerMessage(
-				crafter->getObjectID(), 0x1B, 0x010C);
+	if (manufactureSchematic->isAssembled() && !manufactureSchematic->isCompleted()) {
+		// Object Controller
+		ObjectControllerMessage* objMsg = new ObjectControllerMessage(crafter->getObjectID(), 0x1B, 0x010C);
 		objMsg->insertInt(0x10B);
 		objMsg->insertInt(1);
 		objMsg->insertByte(clientCounter);
@@ -1309,7 +1498,6 @@ void CraftingSessionImplementation::createManufactureSchematic(int clientCounter
 		manufactureSchematic->setPrototype(prototype);
 
 	} else {
-
 		closeCraftingWindow(clientCounter, false);
 
 		sendSlotMessage(clientCounter, IngredientSlot::WEIRDFAILEDMESSAGE);
@@ -1360,7 +1548,7 @@ void CraftingSessionImplementation::addWeaponDots() {
 	ManagedReference<ManufactureSchematic*> manufactureSchematic = this->manufactureSchematic.get();
 	ManagedReference<DraftSchematic*> draftSchematic = manufactureSchematic->getDraftSchematic();
 
-	const Vector<VectorMap<String, int> >* weaponDots = draftSchematic->getDraftSchematicTemplate()->getWeaponDots();
+	const Vector<VectorMap<String, int>>* weaponDots = draftSchematic->getDraftSchematicTemplate()->getWeaponDots();
 
 	for (int i = 0; i < weaponDots->size(); i++) {
 		const auto& dot = weaponDots->elementAt(i);
@@ -1381,7 +1569,6 @@ void CraftingSessionImplementation::addWeaponDots() {
 				weapon->addDotPotency(value);
 			else if (property == "uses")
 				weapon->addDotUses(value);
-
 		}
 	}
 }
@@ -1400,6 +1587,11 @@ bool CraftingSessionImplementation::checkPrototype() {
 
 		if (weapon->hasPowerup())
 			return false;
+	}
+
+	if (prototype->getContainerObjectsSize() > 0) {
+		error() << "checkPrototype(): prototype->getContainerObjectsSize() > 0, prototype: " << *prototype;
+		return false;
 	}
 
 	return true;

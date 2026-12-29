@@ -2,6 +2,7 @@ rorgungan_scout = Creature:new {
 	objectName = "@mob/creature_names:rorgungan_scout",
 	randomNameType = NAME_GENERIC,
 	randomNameTag = true,
+	mobType = MOB_NPC,
 	socialGroup = "rorgungan",
 	faction = "rorgungan",
 	level = 12,
@@ -31,17 +32,20 @@ rorgungan_scout = Creature:new {
 	lootGroups = {
 		{
 			groups = {
-				{group = "junk", chance = 5500000},
-				{group = "gungan_common", chance = 2000000},
-				{group = "tailor_components", chance = 500000},
-				{group = "loot_kit_parts", chance = 1500000},
-				{group = "color_crystals", chance = 250000},
-				{group = "power_crystals", chance = 250000}
+				{group = "rorgungan_tier_1", chance = 10000000}
 			}
 		}
 	},
-	weapons = {"rebel_weapons_heavy"},
-	attacks = merge(brawlermid,marksmanmid)
+
+	-- Primary and secondary weapon should be different types (rifle/carbine, carbine/pistol, rifle/unarmed, etc)
+	-- Unarmed should be put on secondary unless the mobile doesn't use weapons, in which case "unarmed" should be put primary and "none" as secondary
+	primaryWeapon = "rebel_weapons_heavy",
+	secondaryWeapon = "unarmed",
+	
+	-- primaryAttacks and secondaryAttacks should be separate skill groups specific to the weapon type listed in primaryWeapon and secondaryWeapon
+	-- Use merge() to merge groups in creatureskills.lua together. If a weapon is set to "none", set the attacks variable to empty brackets
+	primaryAttacks = merge(brawlermid,marksmanmid),
+	secondaryAttacks = { }
 }
 
 CreatureTemplates:addCreatureTemplate(rorgungan_scout, "rorgungan_scout")

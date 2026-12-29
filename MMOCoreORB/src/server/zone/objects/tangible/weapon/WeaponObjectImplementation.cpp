@@ -18,6 +18,8 @@
 #include "server/zone/objects/tangible/component/lightsaber/LightsaberCrystalComponent.h"
 #include "server/zone/packets/object/WeaponRanges.h"
 #include "server/zone/ZoneProcessServer.h"
+#include "server/zone/managers/player/PlayerMap.h"
+#include "server/chat/ChatManager.h"
 
 
 void WeaponObjectImplementation::initializeTransientMembers() {
@@ -148,8 +150,6 @@ void WeaponObjectImplementation::createChildObjects() {
 }
 
 void WeaponObjectImplementation::sendBaselinesTo(SceneObject* player) {
-	debug("sending weapon object baselines");
-
 	BaseMessage* weao3 = new WeaponObjectMessage3(_this.getReferenceUnsafeStaticCast());
 	player->sendMessage(weao3);
 
@@ -213,12 +213,14 @@ String WeaponObjectImplementation::getWeaponType() const {
 void WeaponObjectImplementation::fillAttributeList(AttributeListMessage* alm, CreatureObject* object) {
 	TangibleObjectImplementation::fillAttributeList(alm, object);
 
-	bool res = isCertifiedFor(object);
+	if (object != nullptr) {
+		bool res = isCertifiedFor(object);
 
-	if (res) {
-		alm->insertAttribute("weapon_cert_status", "Yes");
-	} else {
-		alm->insertAttribute("weapon_cert_status", "No");
+		if (res) {
+			alm->insertAttribute("weapon_cert_status", "Yes");
+		} else {
+			alm->insertAttribute("weapon_cert_status", "No");
+		}
 	}
 
 	/*if (usesRemaining > 0)
@@ -335,12 +337,15 @@ void WeaponObjectImplementation::fillAttributeList(AttributeListMessage* alm, Cr
 	maxrange << getMaxRangeAccuracy() << " @ " << getMaxRange() << "m";
 	alm->insertAttribute("cat_wpn_rangemods.wpn_range_max", maxrange);
 
-	//Special Attack Costs
-	alm->insertAttribute("cat_wpn_attack_cost.health", getHealthAttackCost());
+	// Show special attack cost for all weapons except mines
+	if (getGameObjectType() != SceneObjectType::MINE) {
+		//Special Attack Costs
+		alm->insertAttribute("cat_wpn_attack_cost.health", getHealthAttackCost());
 
-	alm->insertAttribute("cat_wpn_attack_cost.action", getActionAttackCost());
+		alm->insertAttribute("cat_wpn_attack_cost.action", getActionAttackCost());
 
-	alm->insertAttribute("cat_wpn_attack_cost.mind", getMindAttackCost());
+		alm->insertAttribute("cat_wpn_attack_cost.mind", getMindAttackCost());
+	}
 
 	//Anti Decay Kit
 	if(hasAntiDecayKit()){
@@ -443,6 +448,24 @@ void WeaponObjectImplementation::fillAttributeList(AttributeListMessage* alm, Cr
 	if (sliced == 1)
 		alm->insertAttribute("wpn_attr", "@obj_attr_n:hacked1");
 
+	if (isJediWeapon() && getCraftersID() == 0) {
+		ZoneServer* zoneServer = getZoneServer();
+
+		if (zoneServer != nullptr) {
+			ChatManager* chatMan = zoneServer->getChatManager();
+
+			if (chatMan != nullptr) {
+				PlayerMap* playerMap = chatMan->getPlayerMap();
+
+				if (playerMap != nullptr) {
+					CreatureObject* crafterCreo = playerMap->get(getCraftersName());
+
+					if (crafterCreo != nullptr)
+						setCraftersID(crafterCreo->getObjectID());
+				}
+			}
+		}
+	}
 }
 
 int WeaponObjectImplementation::getPointBlankAccuracy(bool withPup) const {
@@ -604,7 +627,7 @@ void WeaponObjectImplementation::updateCraftingValues(CraftingValues* values, bo
 	}
 
 	value = values->getCurrentValue("woundchance");
-	if (value != ValuesMap::VALUENOTFOUND)
+	if (value != AttributesMap::VALUENOTFOUND)
 		setWoundsRatio(value);
 
 	//value = craftingValues->getCurrentValue("roundsused");
@@ -612,23 +635,23 @@ void WeaponObjectImplementation::updateCraftingValues(CraftingValues* values, bo
 		//_this.getReferenceUnsafeStaticCast()->set_______(value);
 
 	value = values->getCurrentValue("zerorangemod");
-	if (value != ValuesMap::VALUENOTFOUND)
+	if (value != AttributesMap::VALUENOTFOUND)
 		setPointBlankAccuracy((int)value);
 
 	value = values->getCurrentValue("maxrange");
-	if (value != ValuesMap::VALUENOTFOUND)
+	if (value != AttributesMap::VALUENOTFOUND)
 		setMaxRange((int)value);
 
 	value = values->getCurrentValue("maxrangemod");
-	if (value != ValuesMap::VALUENOTFOUND)
+	if (value != AttributesMap::VALUENOTFOUND)
 		setMaxRangeAccuracy((int)value);
 
 	value = values->getCurrentValue("midrange");
-	if (value != ValuesMap::VALUENOTFOUND)
+	if (value != AttributesMap::VALUENOTFOUND)
 		setIdealRange((int)value);
 
 	value = values->getCurrentValue("midrangemod");
-	if (value != ValuesMap::VALUENOTFOUND)
+	if (value != AttributesMap::VALUENOTFOUND)
 		setIdealAccuracy((int)value);
 
 	//value = craftingValues->getCurrentValue("charges");
@@ -636,7 +659,7 @@ void WeaponObjectImplementation::updateCraftingValues(CraftingValues* values, bo
 	//	setUsesRemaining((int)value);
 
 	value = values->getCurrentValue("hitpoints");
-	if (value != ValuesMap::VALUENOTFOUND)
+	if (value != AttributesMap::VALUENOTFOUND)
 		setMaxCondition((int)value);
 
 	setConditionDamage(0);
@@ -768,7 +791,7 @@ void WeaponObjectImplementation::applySkillModsTo(CreatureObject* creature) cons
 
 		if (!SkillModManager::instance()->isWearableModDisabled(name)) {
 			creature->addSkillMod(SkillModManager::WEARABLE, name, value, true);
-			creature->updateTerrainNegotiation();
+			creature->updateSpeedAndAccelerationMods();
 		}
 	}
 
@@ -786,7 +809,7 @@ void WeaponObjectImplementation::removeSkillModsFrom(CreatureObject* creature) {
 
 		if (!SkillModManager::instance()->isWearableModDisabled(name)) {
 			creature->removeSkillMod(SkillModManager::WEARABLE, name, value, true);
-			creature->updateTerrainNegotiation();
+			creature->updateSpeedAndAccelerationMods();
 		}
 	}
 

@@ -35,7 +35,10 @@ public:
 			return INVALIDTARGET;
 		}
 
-		CreatureObject *tarCreo = targetObject->asCreatureObject();
+		CreatureObject* tarCreo = targetObject->asCreatureObject();
+
+		if (tarCreo == nullptr)
+			return GENERALERROR;
 
 		int res = doCombatAction(creature, target);
 
@@ -44,7 +47,7 @@ public:
 			Reference<SortedVector<ManagedReference<TangibleObject*> >* > targets = CombatManager::instance()->getAreaTargets(creature, creature->getWeapon(), tarCreo, data);
 			if(targets->size() != 0) {
 				ForceIntimidateTask *task = new ForceIntimidateTask(tarCreo, targets, this);
-				task->schedule(100);
+				task->schedule(1500);
 			}
 		}
 

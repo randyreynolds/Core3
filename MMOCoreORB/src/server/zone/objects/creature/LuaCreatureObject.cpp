@@ -18,6 +18,11 @@
 #include "server/zone/managers/skill/SkillManager.h"
 #include "server/zone/objects/tangible/threat/ThreatMap.h"
 #include "server/zone/objects/transaction/TransactionLog.h"
+#include "server/zone/Zone.h"
+#include "server/zone/managers/combat/CombatManager.h"
+#include "server/zone/objects/player/events/StoreSpawnedChildrenTask.h"
+#include "server/zone/objects/mission/MissionObject.h"
+#include "server/zone/managers/mission/MissionManager.h"
 
 const char LuaCreatureObject::className[] = "LuaCreatureObject";
 
@@ -43,6 +48,7 @@ Luna<LuaCreatureObject>::RegType LuaCreatureObject::Register[] = {
 		{ "setBaseHAM", &LuaCreatureObject::setBaseHAM },
 		{ "setMaxHAM", &LuaCreatureObject::setMaxHAM },
 		{ "getHAM", &LuaCreatureObject::getHAM },
+		{ "getBaseHAM", &LuaCreatureObject::getBaseHAM },
 		{ "getMaxHAM", &LuaCreatureObject::getMaxHAM },
 		{ "getTargetID", &LuaCreatureObject::getTargetID },
 		{ "clearCombatState", &LuaCreatureObject::clearCombatState },
@@ -58,15 +64,21 @@ Luna<LuaCreatureObject>::RegType LuaCreatureObject::Register[] = {
 		{ "getWorldPositionZ", &LuaSceneObject::getWorldPositionZ },
 		{ "getParentID", &LuaSceneObject::getParentID },
 		{ "isInRangeWithObject", &LuaSceneObject::isInRangeWithObject },
+		{ "isInRangeWithObject3d", &LuaSceneObject::isInRangeWithObject3d },
 		{ "getDistanceTo", &LuaSceneObject::getDistanceTo },
+		{ "getDistanceToPosition", &LuaSceneObject::getDistanceToPosition },
+		{ "getDistanceTo3d", &LuaSceneObject::getDistanceTo3d },
+		{ "getDistanceToPosition3d", &LuaSceneObject::getDistanceToPosition3d },
 		{ "getServerObjectCRC", &LuaSceneObject::getServerObjectCRC },
 		{ "isFeigningDeath", &LuaCreatureObject::isFeigningDeath},
 		{ "hasState", &LuaCreatureObject::hasState},
 		{ "setState", &LuaCreatureObject::setState},
+		{ "clearState", &LuaCreatureObject::clearState},
 		{ "setLootRights", &LuaCreatureObject::setLootRights},
 		{ "getPosture", &LuaCreatureObject::getPosture},
 		{ "setPosture", &LuaCreatureObject::setPosture},
 		{ "setMoodString", &LuaCreatureObject::setMoodString},
+		{ "getMoodString", &LuaCreatureObject::getMoodString},
 		{ "hasSkill", &LuaCreatureObject::hasSkill},
 		{ "removeSkill", &LuaCreatureObject::removeSkill},
 		{ "surrenderSkill", &LuaCreatureObject::surrenderSkill},
@@ -98,12 +110,15 @@ Luna<LuaCreatureObject>::RegType LuaCreatureObject::Register[] = {
 		{ "isGroupedWith", &LuaCreatureObject::isGroupedWith},
 		{ "getGroupSize", &LuaCreatureObject::getGroupSize},
 		{ "getGroupMember", &LuaCreatureObject::getGroupMember},
+		{ "getOptionsBitmask", &LuaTangibleObject::getOptionsBitmask},
 		{ "setOptionsBitmask", &LuaCreatureObject::setOptionsBitmask},
 		{ "setOptionBit", &LuaTangibleObject::setOptionBit},
 		{ "clearOptionBit", &LuaTangibleObject::clearOptionBit},
+		{ "getPvpStatusBitmask", &LuaTangibleObject::getPvpStatusBitmask},
 		{ "setPvpStatusBitmask", &LuaTangibleObject::setPvpStatusBitmask},
 		{ "setPvpStatusBit", &LuaTangibleObject::setPvpStatusBit},
 		{ "isChangingFactionStatus", &LuaTangibleObject::isChangingFactionStatus },
+		{ "getFactionStatus", &LuaTangibleObject::getFactionStatus },
 		{ "setFutureFactionStatus", &LuaTangibleObject::setFutureFactionStatus },
 		{ "addDotState", &LuaCreatureObject::addDotState},
 		{ "getSlottedObject", &LuaSceneObject::getSlottedObject},
@@ -139,10 +154,31 @@ Luna<LuaCreatureObject>::RegType LuaCreatureObject::Register[] = {
 		{ "setFactionStatus", &LuaTangibleObject::setFactionStatus },
 		{ "getDamageDealerList", &LuaCreatureObject::getDamageDealerList },
 		{ "getHealingThreatList", &LuaCreatureObject::getHealingThreatList },
+		{ "getAllThreatsList", &LuaCreatureObject::getAllThreatsList },
+		{ "dropFromThreatMap", &LuaCreatureObject::dropFromThreatMap },
 		{ "getSkillMod", &LuaCreatureObject::getSkillMod },
 		{ "getGender", &LuaCreatureObject::getGender },
 		{ "isRidingMount", &LuaCreatureObject::isRidingMount },
 		{ "dismount", &LuaCreatureObject::dismount },
+		{ "setAppearance", &LuaCreatureObject::setAppearance },
+		{ "getMainDefender", &LuaTangibleObject::getMainDefender },
+		{ "getWeaponType", &LuaCreatureObject::getWeaponType },
+		{ "attemptPeace", &LuaCreatureObject::attemptPeace },
+		{ "forcePeace", &LuaCreatureObject::forcePeace },
+		{ "isPilotingShip", &LuaCreatureObject::isPilotingShip },
+		{ "setSpawnerID", &LuaCreatureObject::setSpawnerID },
+		{ "getSpawnerID", &LuaCreatureObject::getSpawnerID },
+		{ "storePets", &LuaCreatureObject::storePets },
+
+		// JTL
+		{ "isRebelPilot", &LuaCreatureObject::isRebelPilot },
+		{ "isImperialPilot", &LuaCreatureObject::isImperialPilot },
+		{ "isNeutralPilot", &LuaCreatureObject::isNeutralPilot },
+		{ "hasCertifiedShip", &LuaCreatureObject::hasCertifiedShip },
+		{ "failQuestMission", &LuaCreatureObject::failQuestMission },
+		{ "removeQuestMission", &LuaCreatureObject::removeQuestMission },
+		{ "addSpaceMissionObject", &LuaCreatureObject::addSpaceMissionObject },
+		{ "removeSpaceMissionObject", &LuaCreatureObject::removeSpaceMissionObject },
 		{ 0, 0 }
 };
 
@@ -243,18 +279,28 @@ int LuaCreatureObject::isFeigningDeath(lua_State* L) {
 }
 
 int LuaCreatureObject::hasState(lua_State* L) {
-	uint32 state = (uint32) lua_tonumber(L, -1);
+	uint64 state = (uint64) lua_tonumber(L, -1);
 
 	lua_pushnumber(L, realObject->hasState(state));
 	return 1;
 }
 
 int LuaCreatureObject::setState(lua_State* L) {
-	uint32 state = (uint32) lua_tonumber(L, -1);
+	uint64 state = (uint64) lua_tonumber(L, -1);
 
 	Locker locker(realObject);
 
 	realObject->setState(state, true);
+
+	return 0;
+}
+
+int LuaCreatureObject::clearState(lua_State* L) {
+	uint64 state = (uint64) lua_tonumber(L, -1);
+
+	Locker locker(realObject);
+
+	realObject->clearState(state, true);
 
 	return 0;
 }
@@ -285,8 +331,18 @@ int LuaCreatureObject::setMoodString(lua_State* L) {
 	return 0;
 }
 
+int LuaCreatureObject::getMoodString(lua_State* L) {
+	String mood = realObject->getMoodString();
+
+	lua_pushstring(L, mood.toCharArray());
+
+	return 1;
+}
+
 int LuaCreatureObject::sendOpenHolocronToPageMessage(lua_State* L) {
-	realObject->sendOpenHolocronToPageMessage();
+	String value = lua_tostring(L, -1);
+
+	realObject->sendOpenHolocronToPageMessage(value);
 
 	return 0;
 }
@@ -457,10 +513,9 @@ int LuaCreatureObject::surrenderSkill(lua_State* L) {
 	String value = lua_tostring(L, -1);
 
 	SkillManager* skillManager = SkillManager::instance();
-	skillManager->surrenderSkill(value, realObject, true);
+	skillManager->surrenderSkill(value, realObject, true, true, true);
 	return 0;
 }
-
 
 int LuaCreatureObject::getInCellNumber(lua_State* L) {
 	SceneObject* parent = realObject->getParent().get().get();
@@ -529,6 +584,16 @@ int LuaCreatureObject::getHAM(lua_State* L) {
 	int type = lua_tonumber(L, -1);
 
 	int value = realObject->getHAM(type);
+
+	lua_pushnumber(L, value);
+
+	return 1;
+}
+
+int LuaCreatureObject::getBaseHAM(lua_State* L) {
+	int type = lua_tonumber(L, -1);
+
+	int value = realObject->getBaseHAM(type);
 
 	lua_pushnumber(L, value);
 
@@ -1066,10 +1131,16 @@ int LuaCreatureObject::getDamageDealerList(lua_State* L) {
 		ThreatMapEntry* entry = &copyThreatMap.elementAt(i).getValue();
 
 		if (entry->getTotalDamage() > 0) {
-			CreatureObject* attacker = copyThreatMap.elementAt(i).getKey();
+			TangibleObject* attacker = copyThreatMap.elementAt(i).getKey();
+
+			if (attacker == nullptr || !attacker->isCreatureObject()) {
+				continue;
+			}
+
+			CreatureObject* creoAttacker = attacker->asCreatureObject();
 
 			count++;
-			lua_pushlightuserdata(L, attacker);
+			lua_pushlightuserdata(L, creoAttacker);
 			lua_rawseti(L, -2, count);
 		}
 	}
@@ -1084,19 +1155,79 @@ int LuaCreatureObject::getHealingThreatList(lua_State* L) {
 	lua_newtable(L);
 
 	int count = 0;
+
 	for (int i = 0; i < copyThreatMap.size(); ++i) {
 		ThreatMapEntry* entry = &copyThreatMap.elementAt(i).getValue();
 
-		if (entry->getHeal() > 0) {
-			CreatureObject* healer = copyThreatMap.elementAt(i).getKey();
+		if (entry == nullptr || entry->getHeal() <= 0)
+			continue;
 
-			count++;
-			lua_pushlightuserdata(L, healer);
-			lua_rawseti(L, -2, count);
+		TangibleObject* entryTano = copyThreatMap.elementAt(i).getKey();
+
+		if (entryTano == nullptr || !entryTano->isCreatureObject()) {
+			continue;
 		}
+
+		CreatureObject* creoHealer = entryTano->asCreatureObject();
+
+		count++;
+		lua_pushlightuserdata(L, creoHealer);
+		lua_rawseti(L, -2, count);
 	}
 
 	return 1;
+}
+
+int LuaCreatureObject::getAllThreatsList(lua_State* L) {
+	ThreatMap* threatMap = realObject->getThreatMap();
+	ThreatMap copyThreatMap(*threatMap);
+
+	lua_newtable(L);
+	int count = 0;
+
+	for (int i = 0; i < copyThreatMap.size(); ++i) {
+		TangibleObject* attacker = copyThreatMap.elementAt(i).getKey();
+
+		if (attacker == nullptr || !attacker->isCreatureObject()) {
+			continue;
+		}
+
+		CreatureObject* creoAttacker = attacker->asCreatureObject();
+
+		count++;
+		lua_pushlightuserdata(L, creoAttacker);
+		lua_rawseti(L, -2, count);
+	}
+
+	return 1;
+}
+
+int LuaCreatureObject::dropFromThreatMap(lua_State* L) {
+	TangibleObject* attackerTano = (TangibleObject*)lua_touserdata(L, -1);
+
+	if (attackerTano == nullptr)
+		return 0;
+
+	Locker lock(realObject);
+
+	ThreatMap* threatMap = realObject->getThreatMap();
+
+	if (threatMap == nullptr)
+		return 0;
+
+	for (int i = 0; i < threatMap->size(); i++) {
+		TangibleObject* threatTano = threatMap->elementAt(i).getKey();
+
+		if (threatTano == nullptr)
+			continue;
+
+		if (threatTano == attackerTano) {
+			threatMap->remove(i);
+			return 0;
+		}
+	}
+
+	return 0;
 }
 
 int LuaCreatureObject::getSkillMod(lua_State* L) {
@@ -1126,5 +1257,367 @@ int LuaCreatureObject::isRidingMount(lua_State* L) {
 
 int LuaCreatureObject::dismount(lua_State* L) {
 	realObject->dismount();
+	return 0;
+}
+
+int LuaCreatureObject::setAppearance(lua_State* L){
+	String appearanceString = lua_tostring(L, -1);
+
+	Locker pLocker(realObject);
+
+	// Reset Template - Pass empty string
+	if (appearanceString == "") {
+		Zone* zone = realObject->getZone();
+
+		realObject->setAlternateAppearance(appearanceString , true);
+
+		if (zone != nullptr) {
+			realObject->switchZone(zone->getZoneName(), realObject->getPositionX(), realObject->getPositionZ(), realObject->getPositionY(), realObject->getParentID());
+		}
+		return 0;
+	}
+
+	String templateName = "";
+
+	if (appearanceString.indexOf(".iff") == -1 || appearanceString.indexOf("object/mobile/shared_") == -1) {
+		return 0;
+	} else if (appearanceString != "") {
+		TemplateManager* templateManager = TemplateManager::instance();
+		String templateTest = appearanceString.replaceFirst("shared_", "");
+
+		if (templateManager != nullptr) {
+			SharedObjectTemplate* templateData = templateManager->getTemplate(templateTest.hashCode());
+
+			if (templateData == nullptr) {
+				realObject->sendSystemMessage("Unable to find template.");
+				return 0;
+			}
+			templateName = appearanceString;
+
+			realObject->setAlternateAppearance(templateName, true);
+		}
+	}
+
+	return 0;
+}
+
+int LuaCreatureObject::getWeaponType(lua_State* L) {
+	Locker lock(realObject);
+
+	WeaponObject* weapon = realObject->getWeapon();
+	uint32 weaponType;
+
+	if (weapon == nullptr) {
+		weaponType = SharedWeaponObjectTemplate::UNARMEDWEAPON;
+	} else {
+		weaponType = weapon->getWeaponBitmask();
+	}
+
+	lua_pushinteger(L, weaponType);
+	return 1;
+}
+
+int LuaCreatureObject::attemptPeace(lua_State* L) {
+	Locker lock(realObject);
+
+	CombatManager::instance()->attemptPeace(realObject);
+
+	return 0;
+}
+
+int LuaCreatureObject::forcePeace(lua_State* L) {
+	Locker lock(realObject);
+
+	CombatManager::instance()->forcePeace(realObject);
+
+	return 0;
+}
+
+int LuaCreatureObject::isPilotingShip(lua_State* L) {
+	bool isPiloting = realObject->isPilotingShip();
+
+	lua_pushboolean(L, isPiloting);
+
+	return 1;
+}
+
+int LuaCreatureObject::setSpawnerID(lua_State* L) {
+	uint64 spawnerID = lua_tointeger(L, -1);
+
+	Locker lock(realObject);
+	realObject->setSpawnerID(spawnerID);
+
+	return 0;
+}
+
+int LuaCreatureObject::getSpawnerID(lua_State* L) {
+	uint64 spawnerID = realObject->getSpawnerID();
+
+	lua_pushnumber(L, spawnerID);
+
+	return 1;
+}
+
+int LuaCreatureObject::storePets(lua_State* L) {
+	Locker lock(realObject);
+
+	ManagedReference<SceneObject*> datapad = realObject->getDatapad();
+
+	if (datapad == nullptr) {
+		return 0;
+	}
+
+	Vector<ManagedReference<ControlDevice*> > devicesToStore;
+
+	for (int i = 0; i < datapad->getContainerObjectsSize(); ++i) {
+		ManagedReference<SceneObject*> object = datapad->getContainerObject(i);
+
+		if (object == nullptr || !object->isPetControlDevice()) {
+			continue;
+		}
+
+		ControlDevice* device = cast<ControlDevice*>(object.get());
+
+		if (device == nullptr) {
+			continue;
+		}
+
+		devicesToStore.add(device);
+	}
+
+	StoreSpawnedChildrenTask* task = new StoreSpawnedChildrenTask(realObject, std::move(devicesToStore));
+
+	if (task != nullptr) {
+		task->execute();
+	}
+
+	return 0;
+}
+
+int LuaCreatureObject::isRebelPilot(lua_State* L) {
+	Locker lock(realObject);
+
+	bool check = realObject->hasSkill("pilot_rebel_navy_novice");
+
+	lua_pushboolean(L, check);
+
+	return 1;
+}
+
+int LuaCreatureObject::isImperialPilot(lua_State* L) {
+	Locker lock(realObject);
+
+	bool check = realObject->hasSkill("pilot_imperial_navy_novice");
+
+	lua_pushboolean(L, check);
+
+	return 1;
+}
+
+int LuaCreatureObject::isNeutralPilot(lua_State* L) {
+	Locker lock(realObject);
+
+	bool check = realObject->hasSkill("pilot_neutral_novice");
+
+	lua_pushboolean(L, check);
+
+	return 1;
+}
+
+int LuaCreatureObject::hasCertifiedShip(lua_State* L) {
+	bool skipYacht = lua_toboolean(L, -1);
+
+	auto datapad = realObject->getDatapad();
+	bool hasShip = false;
+
+	if (datapad != nullptr) {
+		for (int i = 0; i < datapad->getContainerObjectsSize(); i++) {
+			ManagedReference<SceneObject*> object = datapad->getContainerObject(i);
+
+			if (object == nullptr || !object->isShipControlDevice()) {
+				continue;
+			}
+
+			if (skipYacht && object->getServerObjectCRC() == STRING_HASHCODE("object/intangible/ship/sorosuub_space_yacht_pcd.iff")) {
+				continue;
+			}
+
+			auto shipDevice = object.castTo<ShipControlDevice*>();
+
+			if (shipDevice == nullptr) {
+				continue;
+			}
+
+			auto controlledObject = shipDevice->getControlledObject();
+
+			if (controlledObject == nullptr) {
+				continue;
+			}
+
+			auto ship = controlledObject->asShipObject();
+
+			if (ship == nullptr || !ship->canBePilotedBy(realObject)) {
+				continue;
+			}
+
+			hasShip = true;
+			break;
+		}
+	}
+
+	lua_pushboolean(L, hasShip);
+
+	return 1;
+}
+
+int LuaCreatureObject::failQuestMission(lua_State* L) {
+	int numberOfArguments = lua_gettop(L) - 1;
+
+	if (numberOfArguments != 1) {
+		realObject->error() << "Improper number of arguments in LuaCreatureObject::failQuestMission.";
+		return 0;
+	}
+
+	uint32 questCRC = lua_tonumber(L, -1);
+
+	if (questCRC == 0) {
+		return 0;
+	}
+
+	auto datapad = realObject->getDatapad();
+
+	if (datapad == nullptr) {
+		return 0;
+	}
+
+	auto zoneServer = realObject->getZoneServer();
+
+	if (zoneServer == nullptr) {
+		return 0;
+	}
+
+	auto missionManager = zoneServer->getMissionManager();
+
+	if (missionManager == nullptr) {
+		return 0;
+	}
+
+	for (int i = 0; i < datapad->getContainerObjectsSize(); i++) {
+		auto object = datapad->getContainerObject(i);
+
+		if (object == nullptr || !object->isMissionObject()) {
+			continue;
+		}
+
+		auto mission = object.castTo<MissionObject*>();
+
+		if (mission == nullptr || (mission->getQuestCRC() != questCRC) || mission->isAborted()) {
+			continue;
+		}
+
+		missionManager->handleMissionFail(mission, realObject);
+
+		return 0;
+	}
+
+	return 0;
+}
+
+int LuaCreatureObject::removeQuestMission(lua_State* L) {
+	int numberOfArguments = lua_gettop(L) - 1;
+
+	if (numberOfArguments != 1) {
+		realObject->error() << "Improper number of arguments in LuaCreatureObject::removeQuestMission.";
+		return 0;
+	}
+
+	uint32 questCRC = lua_tonumber(L, -1);
+
+	if (questCRC == 0) {
+		return 0;
+	}
+
+	auto datapad = realObject->getDatapad();
+
+	if (datapad == nullptr) {
+		return 0;
+	}
+
+	auto zoneServer = realObject->getZoneServer();
+
+	if (zoneServer == nullptr) {
+		return 0;
+	}
+
+	auto missionManager = zoneServer->getMissionManager();
+
+	if (missionManager == nullptr) {
+		return 0;
+	}
+
+	Locker lock(realObject);
+
+	for (int i = 0; i < datapad->getContainerObjectsSize(); i++) {
+		auto object = datapad->getContainerObject(i);
+
+		if (object == nullptr || !object->isMissionObject()) {
+			continue;
+		}
+
+		auto mission = object.castTo<MissionObject*>();
+
+		if (mission == nullptr || (mission->getQuestCRC() != questCRC)) {
+			continue;
+		}
+
+		missionManager->removeMission(mission, realObject);
+
+		return 0;
+	}
+
+	return 0;
+}
+
+int LuaCreatureObject::addSpaceMissionObject(lua_State* L) {
+	int numberOfArguments = lua_gettop(L) - 1;
+
+	if (numberOfArguments != 2) {
+		realObject->error() << "Improper number of arguments in LuaCreatureObject::addSpaceMissionObject.";
+		return 0;
+	}
+
+	bool notifyClient = lua_toboolean(L, -1);
+	uint64 missionObjectID = lua_tointeger(L, -2);
+
+	if (missionObjectID == 0) {
+		return 0;
+	}
+
+	Locker lock(realObject);
+
+	realObject->addSpaceMissionObject(realObject->getObjectID(), missionObjectID, notifyClient, true);
+
+	return 0;
+}
+
+int LuaCreatureObject::removeSpaceMissionObject(lua_State* L) {
+	int numberOfArguments = lua_gettop(L) - 1;
+
+	if (numberOfArguments != 2) {
+		realObject->error() << "Improper number of arguments in LuaCreatureObject::removeSpaceMissionObject.";
+		return 0;
+	}
+
+	bool notifyClient = lua_toboolean(L, -1);
+	uint64 missionObjectID = lua_tointeger(L, -2);
+
+	if (missionObjectID == 0) {
+		return 0;
+	}
+
+	Locker lock(realObject);
+
+	realObject->removeSpaceMissionObject(realObject->getObjectID(), missionObjectID, notifyClient, true);
+
 	return 0;
 }

@@ -111,7 +111,7 @@ LoginClient* LoginServerImplementation::createConnection(Socket* sock, SocketAdd
 
 	LoginClient* client = new LoginClient(session);
 
-	info("client connected from \'" + session->getAddress() + "\'");
+	info("client connected from \'" + session->getFullIPAddress() + "\'");
 
 	return client;
 }
@@ -167,7 +167,7 @@ void LoginServerImplementation::printInfo() {
 }
 
 LoginEnumCluster* LoginServerImplementation::getLoginEnumClusterMessage(Account* account) {
-	auto galaxies = GalaxyList(account->getUsername());
+	auto galaxies = GalaxyList(account->getAccountID());
 	uint32 galaxyCount = galaxies.size();
 
 	auto msg = new LoginEnumCluster(galaxyCount);
@@ -182,7 +182,7 @@ LoginEnumCluster* LoginServerImplementation::getLoginEnumClusterMessage(Account*
 }
 
 LoginClusterStatus* LoginServerImplementation::getLoginClusterStatusMessage(Account* account) {
-	auto galaxies = GalaxyList(account->getUsername());
+	auto galaxies = GalaxyList(account->getAccountID());
 	uint32 galaxyCount = galaxies.size();
 
 	auto msg = new LoginClusterStatus(galaxyCount);

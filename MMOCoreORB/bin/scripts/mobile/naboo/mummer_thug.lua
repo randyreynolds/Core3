@@ -2,6 +2,7 @@ mummer_thug = Creature:new {
 	objectName = "@mob/creature_names:mummer_thug",
 	randomNameType = NAME_GENERIC,
 	randomNameTag = true,
+	mobType = MOB_NPC,
 	socialGroup = "mummer",
 	faction = "thug",
 	level = 7,
@@ -26,35 +27,25 @@ mummer_thug = Creature:new {
 	creatureBitmask = HERD,
 	diet = HERBIVORE,
 
-	templates = {
-		"object/mobile/dressed_criminal_thug_aqualish_female_01.iff",
-		"object/mobile/dressed_criminal_thug_aqualish_female_02.iff",
-		"object/mobile/dressed_criminal_thug_aqualish_male_01.iff",
-		"object/mobile/dressed_criminal_thug_aqualish_male_02.iff",
-		"object/mobile/dressed_criminal_thug_human_female_01.iff",
-		"object/mobile/dressed_criminal_thug_human_female_02.iff",
-		"object/mobile/dressed_criminal_thug_human_male_01.iff",
-		"object/mobile/dressed_criminal_thug_human_male_02.iff",
-		"object/mobile/dressed_criminal_thug_rodian_female_01.iff",
-		"object/mobile/dressed_criminal_thug_rodian_male_01.iff",
-		"object/mobile/dressed_criminal_thug_trandoshan_female_01.iff",
-		"object/mobile/dressed_criminal_thug_trandoshan_male_01.iff",
-		"object/mobile/dressed_criminal_thug_zabrak_female_01.iff",
-		"object/mobile/dressed_criminal_thug_zabrak_male_01.iff"},
+	templates = {"thug"},
 	lootGroups = {
 		{
 			groups = {
-				{group = "junk", chance = 4000000},
-				{group = "tailor_components", chance = 1500000},
-				{group = "loot_kit_parts", chance = 2000000},
-				{group = "printer_parts", chance = 1000000},
-				{group = "mummer_common", chance = 1500000}
+				{group = "mummer_tier_1", chance = 10000000}
 			}
 		}
 	},
-	weapons = {"pirate_weapons_light"},
+
+	-- Primary and secondary weapon should be different types (rifle/carbine, carbine/pistol, rifle/unarmed, etc)
+	-- Unarmed should be put on secondary unless the mobile doesn't use weapons, in which case "unarmed" should be put primary and "none" as secondary
+	primaryWeapon = "pirate_weapons_light",
+	secondaryWeapon = "unarmed",
 	reactionStf = "@npc_reaction/slang",
-	attacks = merge(marksmannovice,brawlernovice)
+	
+	-- primaryAttacks and secondaryAttacks should be separate skill groups specific to the weapon type listed in primaryWeapon and secondaryWeapon
+	-- Use merge() to merge groups in creatureskills.lua together. If a weapon is set to "none", set the attacks variable to empty brackets
+	primaryAttacks = merge(marksmannovice,brawlernovice),
+	secondaryAttacks = { }
 }
 
 CreatureTemplates:addCreatureTemplate(mummer_thug, "mummer_thug")

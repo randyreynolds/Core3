@@ -20,6 +20,8 @@ public:
 	BuffList();
 	BuffList(const BuffList& bf);
 
+	BuffList& operator=(const BuffList& bf);
+
 	void sendTo(CreatureObject* player) const;
 	void sendDestroyTo(CreatureObject* player) const;
 
@@ -80,6 +82,20 @@ public:
 
 	inline bool hasSpice() const {
 		return spiceActive;
+	}
+
+	bool hasTrapBuff() const {
+		Locker guard(&mutex);
+
+		for (int i = 0; i < buffList.size(); i++) {
+			Buff* temp = buffList.get(i);
+
+			if (temp->isTrapBuff()) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 };
 

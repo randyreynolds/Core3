@@ -210,6 +210,7 @@ ResourceContainer* ResourceManagerImplementation::harvestResource(CreatureObject
 	return resourceSpawner->harvestResource(player, type, quantity);
 }
 bool ResourceManagerImplementation::harvestResourceToPlayer(TransactionLog& trx, CreatureObject* player, ResourceSpawn* resourceSpawn, const int quantity) {
+	trx.addState("resourceID", resourceSpawn->getObjectID());
 	trx.addState("resourceType", resourceSpawn->getType());
 	trx.addState("resourceName", resourceSpawn->getName());
 	trx.addState("resourceQuantity", quantity);
@@ -354,6 +355,11 @@ void ResourceManagerImplementation::removePowerFromPlayer(CreatureObject* player
 
 		if (containerPower > power) {
 			uint32 consumedUnits = (uint64) power / modifier;
+
+			if (consumedUnits < 1) {
+				consumedUnits = 1;
+			}
+
 			rcno->setQuantity(quantity - consumedUnits);
 
 			ResourceContainerObjectDeltaMessage3* drcno3 = new ResourceContainerObjectDeltaMessage3(rcno);
@@ -443,6 +449,8 @@ String ResourceManagerImplementation::despawnResource(String& resourceName) {
 	if(spawn == nullptr) {
 		return "Spawn not Found";
 	}
+
+	Locker locker(spawn);
 
 	spawn->setDespawned(time(0) - 1);
 	resourceSpawner->shiftResources();

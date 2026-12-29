@@ -59,6 +59,69 @@ int ContainerComponent::canAddObject(SceneObject* sceneObject, SceneObject* obje
 		}
 	}
 
+	String validationError;
+
+	switch (sceneObject->getContainerType()) {
+	case ContainerType::NONE: // Nothing allowed
+		validationError = "ContainerType is NONE";
+		break;
+
+	case ContainerType::SLOTTED: // Only slot transfer allowed
+		if (containmentType < 4) {
+			validationError = "ContainerType is SLOTTED but ContainerType < 4";
+		}
+		break;
+
+	case ContainerType::VOLUME: // Only container transfer allowed of tangible object
+		if (containmentType != -1 || !object->isTangibleObject()) {
+			validationError = "ContainerType is VOLUME but !isTangibleObject()";
+		}
+		break;
+
+	case ContainerType::INTANGIBLE: // Only intagible objects allowed
+		if (containmentType != -1 || object->isTangibleObject()) {
+			validationError = "ContainerType is INTANGIBLE but isTangibleObject()";
+		}
+		break;
+
+	case ContainerType::GENERIC: // Generic container transfer
+		if (containmentType != -1) {
+			validationError = "ContainerType is GENERIC but containmentType != -1";
+		}
+		break;
+
+	case ContainerType::RIDABLE: // Rideable
+		if (containmentType < 4) {
+			validationError = "ContainerType is RIDABLE but containmentType < 4";
+		} else if (!(object->isVehicleObject() || object->isMount())) {
+			validationError = "ContainerType is RIDABLE but not (isVehicleObject or isMount)";
+		}
+		break;
+	}
+
+	if (validationError.isEmpty()) {
+		// Check for any parent that is containerType == NONE
+		for (auto parent = sceneObject->getParent().get(); parent != nullptr; parent = parent->getParent().get()) {
+			Locker lock(parent);
+
+			if (parent->getContainerType() == ContainerType::NONE) {
+				validationError = "ContainerType==NONE: oid " + String::valueOf(parent->getObjectID());
+				break;
+			}
+		}
+	}
+
+	if (!validationError.isEmpty()) {
+		sceneObject->error()
+			<< "canAddObject: invalid attempt for containmentType "
+			<< containmentType << " to add " << object->getObjectID()
+			<< " into " << sceneObject->getObjectID() << " (ContainerType " << sceneObject->getContainerType() << ") - "
+			<< validationError
+			;
+		errorDescription = "@container_error_message:container28";
+		return TransferErrorCode::CANTADD;
+	}
+
 	Locker contLocker(sceneObject->getContainerLock());
 
 	const VectorMap<String, ManagedReference<SceneObject*> >* slottedObjects = sceneObject->getSlottedObjects();
@@ -85,10 +148,8 @@ int ContainerComponent::canAddObject(SceneObject* sceneObject, SceneObject* obje
 
 			return TransferErrorCode::CONTAINERFULL;
 		}
-
 	} else {
 		sceneObject->error("unknown containmentType in canAddObject type " + String::valueOf(containmentType));
-
 		errorDescription = "DEBUG: cant move item unknown containmentType type";
 		return TransferErrorCode::UNKNOWNCONTAIMENTTYPE;
 	}
@@ -99,17 +160,21 @@ int ContainerComponent::canAddObject(SceneObject* sceneObject, SceneObject* obje
 bool ContainerComponent::checkContainerPermission(SceneObject* sceneObject, CreatureObject* creature, uint16 permission) const {
 	auto permissions = sceneObject->getContainerPermissions();
 
+	// creature->info(true) << "ContainerComponent::checkContainerPermission -- Perm: " << permission << " Object ID: " << sceneObject->getObjectID();
+
 	if (permissions->getOwnerID() == creature->getObjectID()) {
 		return permissions->hasOwnerPermission(permission);
 	}
 
 	PlayerObject* ghost = creature->getPlayerObject();
 
-	if (ghost == nullptr)
+	if (ghost == nullptr) {
 		return false;
+	}
 
-	if (permission == ContainerPermissions::OPEN && ghost->isPrivileged())
+	if ((permission == ContainerPermissions::OPEN || permission == ContainerPermissions::WALKIN) && ghost->isPrivileged()) {
 		return true;
+	}
 
 	ManagedReference<SceneObject*> parent = sceneObject->getParent().get();
 
@@ -143,45 +208,67 @@ bool ContainerComponent::transferObject(SceneObject* sceneObject, SceneObject* o
 		return false;
 	}
 
-	ManagedReference<SceneObject*> objParent = object->getParent().get();
-	ManagedReference<Zone*> objZone = object->getLocalZone();
-	ManagedReference<Zone*> oldRootZone = object->getZone();
+#ifdef DEBUG_CONTAINER_TRANSFER
+	if (object->isPlayerCreature()) {
+		object->info(true) << "---------- " << object->getDisplayedName() << " --- STARTING container Transfer into new Parent - ID: " << sceneObject->getObjectID() << " ---------- ";
+	}
+#endif // DEBUG_CONTAINER_TRANSFER
 
+	if (!object->canBeTransferred(sceneObject)) {
+		return false;
+	}
+
+	// Terminate any active slicing sessions on the object being transferred
 	if (object->containsActiveSession(SessionFacadeType::SLICING)) {
 		ManagedReference<Facade*> facade = object->getActiveSession(SessionFacadeType::SLICING);
 		ManagedReference<SlicingSession*> session = dynamic_cast<SlicingSession*>(facade.get());
+
 		if (session != nullptr) {
 			session->cancelSession();
 		}
 	}
 
-	if (objParent != nullptr || objZone != nullptr) {
-		if (objParent != nullptr)
-			objParent->removeObject(object, sceneObject, notifyClient);
+	ManagedReference<SceneObject*> objParent = object->getParent().get();
 
-		if (object->getParent() != nullptr) {
-			object->error("error removing from parent");
+	ManagedReference<Zone*> objZone = object->getLocalZone();
+	ManagedReference<Zone*> oldRootZone = object->getZone();
+
+	if (objParent != nullptr || objZone != nullptr) {
+		bool nullifyParent = (sceneObject == nullptr);
+
+		if (objParent != nullptr) {
+			/*	Call the previous parent to remove
+			*	Don't notify client yet, if you do here it confuses the client and drops tiems from toolbar etc
+			*	Only nullify the object being transferreds' parent if the new parent is null, or it causes an issue during transitions for out of range object removal
+			*/
+			objParent->removeObject(object, sceneObject, false, nullifyParent);
+		}
+
+		if (nullifyParent && object->getParent() != nullptr) {
+			object->error() << "Failed to remove object from old parent: " << object->getDisplayedName() << " ID: " << object->getObjectID() << " to container: " << sceneObject->getDisplayedName() << " ID: " << sceneObject->getObjectID();
 
 			return false;
 		}
 
-		if (objZone != nullptr)
+		if (objZone != nullptr) {
 			objZone->remove(object);
+		}
 
 		object->setZone(nullptr);
 
-		if (objParent == nullptr)
+		if (objParent == nullptr) {
 			objParent = objZone;
+		}
 	}
 
-	bool update = true;
-
+	// Lock the container
 	Locker contLocker(sceneObject->getContainerLock());
 
 	VectorMap<String, ManagedReference<SceneObject*> >* slottedObjects = sceneObject->getSlottedObjects();
 	VectorMap<uint64, ManagedReference<SceneObject*> >* containerObjects = sceneObject->getContainerObjects();
 
-	//if (containerType == 1 || containerType == 5) {
+	bool update = true;
+
 	if (containmentType >= 4) {
 		int arrangementGroup = containmentType - 4;
 
@@ -190,6 +277,7 @@ bool ContainerComponent::transferObject(SceneObject* sceneObject, SceneObject* o
 
 			for (int i = 0; i < descriptors->size(); ++i){
 				const String& childArrangement = descriptors->get(i);
+
 				if (slottedObjects->contains(childArrangement)) {
 					return false;
 				}
@@ -202,58 +290,103 @@ bool ContainerComponent::transferObject(SceneObject* sceneObject, SceneObject* o
 			return false;
 		}
 
+		// Set the new parent
 		object->setParent(sceneObject);
 		object->setContainmentType(containmentType);
-	} else if (containmentType == -1) { /* else if (containerType == 2 || containerType == 3) {*/
+	} else if (containmentType == -1) {
+#ifdef DEBUG_CONTAINER_TRANSFER
+		if (object->isPlayerCreature()) {
+			object->info(true) << object->getDisplayedName() << " --- container transfer will be using containment type -1";
+		}
+#endif // DEBUG_CONTAINER_TRANSFER
+
+		// Check for volume limit if overflow is not allowed
 		if (!allowOverflow && containerObjects->size() >= sceneObject->getContainerVolumeLimit()){
 			return false;
 		}
 
-		/*if (containerObjects.contains(object->getObjectID()))
-			return false*/
-
-		if (containerObjects->put(object->getObjectID(), object) == -1)
+		// Attempt to add the object in the container
+		if (containerObjects->put(object->getObjectID(), object) == -1) {
 			update = false;
+		}
 
+		// Set the new parent
 		object->setParent(sceneObject);
 		object->setContainmentType(containmentType);
 
+#ifdef DEBUG_CONTAINER_TRANSFER
+		if (object->isPlayerCreature()) {
+			object->info(true) << object->getDisplayedName() << " --- new parent succesfully set!";
+		}
+#endif // DEBUG_CONTAINER_TRANSFER
+
 		ManagedReference<Zone*> newRootZone = object->getZone();
 
-		if (newRootZone != nullptr && newRootZone != oldRootZone) {
-			newRootZone->registerObjectWithPlanetaryMap(object);
+		if (newRootZone != nullptr && newRootZone != oldRootZone && newRootZone->isGroundZone()) {
+			bool shouldRegister = true;
+
+			// Prevent GCW PvE Base Terminals Registering when inserted in cell container
+			if (object->isTerminal() && sceneObject->getParent().get() != nullptr) {
+				SceneObject* containerParent = sceneObject->getParent().get();
+
+				if (containerParent != nullptr && containerParent->isBuildingObject()) {
+					BuildingObject* building = containerParent->asBuildingObject();
+
+					if (building != nullptr && building->isGCWBase() && !(building->getPvpStatusBitmask() & ObjectFlag::OVERT)) {
+						shouldRegister = false;
+					}
+				}
+			}
+
+			if (shouldRegister) {
+				newRootZone->registerObjectWithPlanetaryMap(object);
+			}
 		}
 	} else {
-		sceneObject->error("unknown containment type " + String::valueOf(containmentType));
+		object->error() << "transferObject - Failed to assign: " << object->getDisplayedName() << " ID: " << object->getObjectID() << " to container: " << sceneObject->getDisplayedName() << " ID: " << sceneObject->getObjectID() << " - unknown containment type: " <<containmentType;
+
 		StackTrace::printStackTrace();
 		return false;
 	}
 
 	contLocker.release();
 
-	if ((containmentType >= 4) && objZone == nullptr)
+	if ((containmentType >= 4) && (objZone == nullptr)) {
 		sceneObject->broadcastObject(object, true);
-	else if (notifyClient)
+	} else if (notifyClient) {
 		sceneObject->broadcastMessage(object->link(sceneObject->getObjectID(), containmentType), true);
+	}
 
 	notifyObjectInserted(sceneObject, object);
 
 	if (update) {
 		sceneObject->updateToDatabase();
-		//object->updateToDatabaseWithoutChildren()();
 	}
 
 	ManagedReference<SceneObject*> rootParent = object->getRootParent();
 
-	if (rootParent != nullptr && notifyRoot)
+	if (rootParent != nullptr && notifyRoot) {
 		rootParent->notifyObjectInsertedToChild(object, sceneObject, objParent);
+	}
 
 	object->notifyObservers(ObserverEventType::PARENTCHANGED, sceneObject);
+
+#ifdef DEBUG_CONTAINER_TRANSFER
+	if (object->isPlayerCreature()) {
+		object->info(true) << "---------- " << object->getDisplayedName() << " COMPLETED container transfer into new Parent ID: " << sceneObject->getObjectID() << " ----------";
+	}
+#endif // DEBUG_CONTAINER_TRANSFER
 
 	return true;
 }
 
-bool ContainerComponent::removeObject(SceneObject* sceneObject, SceneObject* object, SceneObject* destination, bool notifyClient) const {
+bool ContainerComponent::removeObject(SceneObject* sceneObject, SceneObject* object, SceneObject* destination, bool notifyClient, bool nullifyParent) const {
+#ifdef DEBUG_CONTAINER_TRANSFER
+	if (object->isPlayerCreature()) {
+		object->info(true) << object->getDisplayedName() << " --- removeObject function START";
+	}
+#endif // DEBUG_CONTAINER_TRANSFER
+
 	Locker contLocker(sceneObject->getContainerLock());
 
 	VectorMap<String, ManagedReference<SceneObject*> >* slottedObjects = sceneObject->getSlottedObjects();
@@ -267,21 +400,20 @@ bool ContainerComponent::removeObject(SceneObject* sceneObject, SceneObject* obj
 		containerObjects->drop(object->getObjectID());
 
 		if (objParent->hasObjectInContainer(object->getObjectID()) || objParent->hasObjectInSlottedContainer(object)) {
-			sceneObject->error("trying to remove an object that is in a different object");
-			objParent->info("i am the parent", true);
+			sceneObject->error() << "Trying to remove an object that is contained in a different object -- " << sceneObject->_getClassName() << " ID: " << sceneObject->getObjectID() << " Object to Remove: " << object->getDisplayedName() << " Class: " << object->_getClassName() << " ID: " << object->getObjectID() <<
+			"Current Parent: " << objParent->_getClassName() << " ID: " << objParent->getObjectID();
 
 			return false;
-		} else
+		} else if (nullifyParent) {
 			object->setParent(nullptr);
+		}
 	}
 
 	int containedType = object->getContainmentType();
-
 	int arrangementSize = object->getArrangementDescriptorSize();
-
 	int arrangementGroup = Math::max(0, containedType - 4);
 
-	if (object->getArrangementDescriptorSize() > arrangementGroup) {
+	if (arrangementSize > arrangementGroup) {
 		bool removeFromSlot = false;
 
 		const Vector<String>* descriptors = object->getArrangementDescriptor(arrangementGroup);
@@ -289,34 +421,34 @@ bool ContainerComponent::removeObject(SceneObject* sceneObject, SceneObject* obj
 		for (int i = 0; i < descriptors->size(); ++i){
 			const String& childArrangement = descriptors->get(i);
 
-			ManagedReference<SceneObject*> obj = slottedObjects->get(childArrangement);
+			ManagedReference<SceneObject*> slottedObj = slottedObjects->get(childArrangement);
 
-			if (slottedObjects->get(childArrangement) == object) {
+			if (slottedObj == object) {
 				removeFromSlot = true;
 				break;
 			}
 		}
 
 		if (removeFromSlot) {
-			for (int i = 0; i < descriptors->size(); ++i)
+			for (int i = 0; i < descriptors->size(); ++i) {
 				slottedObjects->drop(descriptors->get(i));
+			}
 		}
 	}
 
-	if (containerObjects->contains(object->getObjectID())) {
-		//object->setParent(nullptr);
-
-		//			return false;
-
-		containerObjects->drop(object->getObjectID());
+	if (containerObjects->contains(object->getObjectID()) && !containerObjects->drop(object->getObjectID())) {
+		sceneObject->error() << sceneObject->_getClassName() << " ID: " << sceneObject->getObjectID() << " Failed to drop container object: " << object->getDisplayedName() << " Class: " << object->_getClassName() << " ID: " << object->getObjectID();
 	}
 
-	object->setParent(nullptr);
+	if (nullifyParent) {
+		object->setParent(nullptr);
+	}
 
 	contLocker.release();
 
-	if (notifyClient)
+	if (notifyClient) {
 		sceneObject->broadcastMessage(object->link((uint64) 0, 0xFFFFFFFF), true);
+	}
 
 	notifyObjectRemoved(sceneObject, object, destination);
 
@@ -328,11 +460,18 @@ bool ContainerComponent::removeObject(SceneObject* sceneObject, SceneObject* obj
 	} else {
 		ManagedReference<SceneObject*> rootParent = sceneObject->getRootParent();
 
-		if (rootParent != nullptr)
+		if (rootParent != nullptr) {
 			rootParent->notifyObjectRemovedFromChild(object, sceneObject);
-		else
+		} else {
 			sceneObject->notifyObjectRemovedFromChild(object, sceneObject);
+		}
 	}
+
+#ifdef DEBUG_CONTAINER_TRANSFER
+	if (object->isPlayerCreature()) {
+		object->info(true) << object->getDisplayedName() << " --- removeObject function COMPLETE";
+	}
+#endif // DEBUG_CONTAINER_TRANSFER
 
 	return true;
 }

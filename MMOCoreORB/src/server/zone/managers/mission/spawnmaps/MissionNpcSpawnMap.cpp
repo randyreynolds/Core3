@@ -15,6 +15,7 @@ void MissionNpcSpawnMap::loadSpawnPointsFromLua() {
 
 		LuaObject cities = lua->getGlobalObject("cities");
 
+		spawnMap.clear();
 		spawnMap.addCities(&cities);
 
 		LuaObject universeObject = lua->getGlobalObject("universe");
@@ -31,8 +32,7 @@ void MissionNpcSpawnMap::loadSpawnPointsFromLua() {
 	}
 }
 
-NpcSpawnPoint* MissionNpcSpawnMap::getRandomNpcSpawnPoint(const uint32 planetCRC, const Vector3* position,
-		const int spawnType, const float minDistance, const float maxDistance) {
+NpcSpawnPoint* MissionNpcSpawnMap::getRandomNpcSpawnPoint(const uint32 planetCRC, const Vector3* position, const int spawnType, const float minDistance, const float maxDistance) {
 	Reference<PlanetSpawnMap* > planet = spawnMap.getPlanet(planetCRC);
 
 	if (planet != nullptr) {
@@ -67,6 +67,14 @@ NpcSpawnPoint* MissionNpcSpawnMap::addSpawnPoint(uint32 planetCRC, Reference<Npc
 	}
 
 	return nullptr;
+}
+
+void MissionNpcSpawnMap::removeSpawnPoint(uint32 planetCRC, NpcSpawnPoint* npc) {
+	Reference<PlanetSpawnMap* > planet = spawnMap.getPlanet(planetCRC);
+
+	if (planet != nullptr) {
+		return planet->remove(npc);
+	}
 }
 
 NpcSpawnPoint* MissionNpcSpawnMap::findSpawnAt(uint32 planetCRC, const Vector3* position) const {
@@ -112,4 +120,5 @@ void MissionNpcSpawnMap::saveSpawnPoints() {
 	file << "}" << std::endl << std::endl;
 
 	spawnMap.saveSpawnPoints(file);
+	loadSpawnPointsFromLua();
 }

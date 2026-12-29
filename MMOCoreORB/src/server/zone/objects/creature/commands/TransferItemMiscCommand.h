@@ -18,27 +18,39 @@
 
 class TransferItemMiscCommand : public QueueCommand {
 public:
-	TransferItemMiscCommand(const String& name, ZoneProcessServer* server)
-		: QueueCommand(name, server) {
-
+	TransferItemMiscCommand(const String& name, ZoneProcessServer* server) : QueueCommand(name, server) {
 	}
 
 	int doQueueCommand(CreatureObject* creature, const uint64& target, const UnicodeString& arguments) const {
-
 		if (!checkStateMask(creature))
 			return INVALIDSTATE;
 
 		if (!checkInvalidLocomotions(creature))
 			return INVALIDLOCOMOTION;
 
-		/*
-		creature->info("transfer item misc");
+		/*creature->info("transfer item misc");
 
 		StringBuffer infoMsg;
 		infoMsg << "target: 0x" << hex << target << " arguments" << arguments.toString();
-		creature->info(infoMsg.toString(), true); */
+		creature->info(infoMsg.toString(), true);*/
 
 		StringTokenizer tokenizer(arguments.toString());
+
+		if (!tokenizer.hasMoreTokens()) {
+			return GENERALERROR;
+		}
+
+		auto zoneServer = creature->getZoneServer();
+
+		if (zoneServer == nullptr) {
+			return GENERALERROR;
+		}
+
+		auto playerManager = zoneServer->getPlayerManager();
+
+		if (playerManager == nullptr) {
+			return GENERALERROR;
+		}
 
 		uint64 destinationID = tokenizer.getLongToken();
 		int transferType = tokenizer.getIntToken(); // containment type .. -1 container, >=4 slotted container
@@ -49,17 +61,17 @@ public:
 		ManagedReference<TradeSession*> tradeContainer = creature->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
 
 		if (tradeContainer != nullptr) {
-			server->getZoneServer()->getPlayerManager()->handleAbortTradeMessage(creature);
+			playerManager->handleAbortTradeMessage(creature);
 		}
 
-		auto objectToTransfer = server->getZoneServer()->getObject(target);
+		auto objectToTransfer = zoneServer->getObject(target);
 
 		if (objectToTransfer == nullptr) {
 			creature->error("objectToTransfer nullptr in transferItemMisc command");
 			return GENERALERROR;
 		}
 
-		auto destinationObject = server->getZoneServer()->getObject(destinationID);
+		auto destinationObject = zoneServer->getObject(destinationID);
 
 		if (destinationObject == nullptr) {
 			creature->error("destinationObject nullptr in tansferItemMisc command");
@@ -130,12 +142,12 @@ public:
 			return GENERALERROR;
 		}
 
-		if(objectToTransfer->isVendor() && !objectsParent->checkContainerPermission(creature, ContainerPermissions::MOVEVENDOR)){
+		if (objectToTransfer->isVendor() && !objectsParent->checkContainerPermission(creature, ContainerPermissions::MOVEVENDOR)) {
 			trx.abort() << "Not allowed to move vendor from parent";
 			return GENERALERROR;
 		}
 
-		if (!objectToTransfer->isVendor() && !objectsParent->checkContainerPermission(creature, ContainerPermissions::MOVEOUT)){
+		if (!objectToTransfer->isVendor() && !objectsParent->checkContainerPermission(creature, ContainerPermissions::MOVEOUT)) {
 			trx.abort() << "Not allowed to move object out of parent";
 			return GENERALERROR;
 		}
@@ -153,17 +165,57 @@ public:
 			}
 		}
 
+		// Check for any parent that is containerType == NONE
+		for (auto parent = objectToTransfer->getParent().get(); parent != nullptr; parent = parent->getParent().get()) {
+			Locker clocker(parent, creature);
+
+			if (parent->getContainerType() == ContainerType::NONE) {
+				creature->error() << "Trying to remove object from containerType==NONE: oid " << parent->getObjectID();
+				trx.abort() << "Attempted to transfer from containerType == NONE";
+				creature->sendSystemMessage("@error_message:perm_no_move");
+				return GENERALERROR;
+			}
+		}
+
+		ManagedReference<SceneObject*> parent = objectToTransfer->getParent().get();
+
+		// Check bank transfer
+		SceneObject* bank = creature->getSlottedObject("bank");
+
+		if (bank != nullptr && (bank == destinationObject || bank == parent) && !creature->isNearBank()) {
+			trx.discard();
+			return TOOFAR;
+		}
+
 		Zone* zoneObject = objectToTransfer->getZone();
 
 		if (zoneObject != nullptr) {
 			ManagedReference<SceneObject*> rootParent = objectToTransfer->getRootParent();
 
-			float maxDistance = 12.5;
+			float maxDistance =  16.5;
 
-			if (!rootParent->isBuildingObject()) {
-				if (rootParent->getDistanceTo(creature) > maxDistance) {
-					trx.abort() << "Too far from root: " << (int)rootParent->getDistanceTo(creature);
+			if (rootParent != nullptr && !rootParent->isBuildingObject() && !rootParent->isPobShip() && parent != nullptr && !parent->isBuildingObject() && !parent->isPobShip()) {
+				float rootDist = rootParent->getDistanceTo(creature);
+
+				if (rootDist > maxDistance) { // Handles Hoppers in Factories
+					trx.abort() << "Too far from root: " << (int)rootDist;
 					return TOOFAR;
+				}
+
+				ManagedReference<SceneObject*> destParent = destinationObject->getParent().get();
+
+				if (destParent != nullptr) {
+					if (destParent->isCellObject()) {
+						destParent = destinationObject;
+					}
+
+					float destDistance = destParent->getDistanceTo(creature);
+					ManagedReference<SceneObject*> destGrandParent = destParent->getParent().get();
+
+					if (((destinationObject->isContainerObject() && destGrandParent != nullptr && destGrandParent->isCellObject()) || destParent->isInstallationObject() || destParent->isCraftingStation()) && destDistance > maxDistance) {
+						trx.abort() << "Too far from root: " << (int)destinationObject->getParent().get()->getDistanceTo(creature);
+						return TOOFAR;
+					}
 				}
 			} else {
 				ManagedReference<SceneObject*> par = nullptr;
@@ -174,21 +226,65 @@ public:
 					return INVALIDTARGET;
 				}
 
+				// Container Inside Cell to Player Transfer
+
 				while ((par = obj->getParent().get()) != nullptr) {
 					if (par->isCellObject()) {
-						if (obj->getDistanceTo(creature) > maxDistance) {
-							trx.abort() << "Too far from creature: " << (int)obj->getDistanceTo(creature);
+						float distance = obj->getDistanceTo(creature);
+
+						if (distance > maxDistance) {
+							trx.abort() << "Too far from creature: " << (int)distance;
 							return TOOFAR;
-						}
-						else
+						} else {
 							break;
+						}
+					} else {
+						obj = par;
+					}
+				}
+
+				// Player Inside Cell to Container Transfer
+
+				bool isChildOfCreo = objectToTransfer->isASubChildOf(creature);
+
+				obj = objectToTransfer;
+
+				while ((par = obj->getParent().get()) != nullptr) {
+					if (par == creature) {
+						ManagedReference<SceneObject*> destPar = destinationObject->getParent().get();
+
+						if (destPar != nullptr) {
+							ManagedReference<SceneObject*> destGrandParent = destPar->getParent().get();
+							ManagedReference<SceneObject*> inventory = creature->getSlottedObject("inventory");
+
+							if (destPar == creature || destinationObject->isCellObject() || (destGrandParent != nullptr && inventory != nullptr && (destGrandParent == inventory || destPar == inventory))) {
+								break;
+							} else if (destPar->isCellObject()) {
+								destPar = destinationObject;
+							}
+
+							if (isChildOfCreo && destPar->isASubChildOf(creature)) {
+								break;
+							}
+
+							float distance = destPar->getDistanceTo(creature);
+
+							if (distance > maxDistance) {
+								trx.abort() << "Too far from creature: " << (int)distance;
+								return TOOFAR;
+							} else {
+								break;
+							}
+						} else {
+							break;
+						}
 					} else {
 						obj = par;
 					}
 				}
 			}
 		} else {
-			creature->error("trying to transfer an object with null zone");
+			creature->error() << creature->getDisplayedName() << " ID: " << creature->getObjectID() << " Attempted to transfer an object with null zone Item: " << objectToTransfer->getDisplayedName() << " ID: " << objectToTransfer->getObjectID();
 			trx.abort() << "objectToTransfer has nullptr zone";
 			return GENERALERROR;
 		}
@@ -201,7 +297,7 @@ public:
 				creature->sendSystemMessage(errorDescription);
 			else
 				creature->error() << "cannot add objectToTransfer to destinationObject: errorNumber: " << errorNumber << " destinationID: " << destinationObject->getObjectID();
-			if (errorNumber == TransferErrorCode::CONTAINERFULL) {
+			if (errorNumber == TransferErrorCode::CONTAINERFULL || errorNumber == TransferErrorCode::NOTNEARBANK) {
 				// Very noisy and not really useful
 				trx.discard();
 			} else {
@@ -241,7 +337,13 @@ public:
 			return GENERALERROR;
 		}
 
-		ZoneServer* zoneServer = ServerCore::getZoneServer();
+		auto zoneServer = ServerCore::getZoneServer();
+
+		if (zoneServer == nullptr) {
+			trx.abort() << "zoneServer is null";
+			return GENERALERROR;
+		}
+
 		ObjectController* objectController = zoneServer->getObjectController();
 
 		objectToTransfer->initializePosition(creature->getPositionX(), creature->getPositionZ(), creature->getPositionY());
@@ -250,7 +352,7 @@ public:
 
 		bool notifyLooted = (objectToTransfer->getParentRecursively(SceneObjectType::CREATURE) != nullptr || objectToTransfer->getParentRecursively(SceneObjectType::NPCCREATURE) != nullptr);
 
-		bool notifyContainerContentsChanged = (objectToTransfer->getParentRecursively(SceneObjectType::STATICLOOTCONTAINER) != nullptr);
+		bool notifyContainerContentsChanged = (objectToTransfer->getParentRecursively(SceneObjectType::STATICLOOTCONTAINER) != nullptr || (objectToTransfer->getParentRecursively(SceneObjectType::CONTAINER)) != nullptr);
 
 		Locker clocker(objectsParent, creature);
 
@@ -262,10 +364,12 @@ public:
 		if (clearWeapon) {
 			creature->setWeapon(nullptr, true);
 
-			if (creature->hasBuff(STRING_HASHCODE("centerofbeing")))
+			if (creature->hasBuff(STRING_HASHCODE("centerofbeing"))) {
 				creature->removeBuff(STRING_HASHCODE("centerofbeing"));
+			}
 
-			ManagedReference<PlayerManager*> playerManager = creature->getZoneServer()->getPlayerManager();
+			ManagedReference<PlayerManager*> playerManager = zoneServer->getPlayerManager();
+
 			if (playerManager != nullptr) {
 				creature->setLevel(playerManager->calculatePlayerLevel(creature));
 			}
@@ -284,4 +388,3 @@ public:
 };
 
 #endif //TRANSFERITEMMISCCOMMAND_H_
-

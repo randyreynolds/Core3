@@ -2,6 +2,7 @@ escaped_nightsister_slave = Creature:new {
 	objectName = "@mob/creature_names:escaped_nightsister_slave",
 	randomNameType = NAME_GENERIC,
 	randomNameTag = true,
+	mobType = MOB_NPC,
 	socialGroup = "slave",
 	faction = "",
 	level = 28,
@@ -31,17 +32,21 @@ escaped_nightsister_slave = Creature:new {
 	lootGroups = {
 		{
 			groups = {
-				{group = "nightsister_common", chance = 500000},
-				{group = "junk", chance = 4500000},
-				{group = "tailor_components", chance = 2000000},
-				{group = "loot_kit_parts", chance = 1500000},
-				{group = "wearables_common", chance = 1500000}
+				{group = "slave_tier_1", chance = 10000000}
 			}
 		}
 	},
-	weapons = {"primitive_weapons"},
+
+	-- Primary and secondary weapon should be different types (rifle/carbine, carbine/pistol, rifle/unarmed, etc)
+	-- Unarmed should be put on secondary unless the mobile doesn't use weapons, in which case "unarmed" should be put primary and "none" as secondary
+	primaryWeapon = "primitive_weapons",
+	secondaryWeapon = "unarmed",
 	conversationTemplate = "",
-	attacks = merge(pikemanmaster,fencermaster,brawlermaster)
+	
+	-- primaryAttacks and secondaryAttacks should be separate skill groups specific to the weapon type listed in primaryWeapon and secondaryWeapon
+	-- Use merge() to merge groups in creatureskills.lua together. If a weapon is set to "none", set the attacks variable to empty brackets
+	primaryAttacks = merge(pikemanmaster,fencermaster,brawlermaster),
+	secondaryAttacks = { }
 }
 
 CreatureTemplates:addCreatureTemplate(escaped_nightsister_slave, "escaped_nightsister_slave")

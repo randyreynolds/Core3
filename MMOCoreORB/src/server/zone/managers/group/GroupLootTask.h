@@ -43,7 +43,6 @@ public:
 
 		switch (group->getLootRule()) {
 		case GroupManager::FREEFORALL:
-			//GO GET 'EM, NINJA! YEEEHAW!!!
 			break;
 		case GroupManager::MASTERLOOTER:
 			if (!group->checkMasterLooter(player)) {
@@ -196,7 +195,7 @@ public:
 			Locker plocker(payee, corpse);
 
 			{
-				TransactionLog trx(corpse, player, TrxCode::NPCLOOTCLAIM, payout, true);
+				TransactionLog trx(corpse, payee, TrxCode::NPCLOOTCLAIM, payout, true);
 				trx.addState("srcDisplayedName", corpse->getDisplayedName());
 				trx.addState("groupSize", group->getGroupSize());
 				trx.addState("inRangeSize", payees.size());

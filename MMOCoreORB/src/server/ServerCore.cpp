@@ -13,9 +13,9 @@
 #include "server/chat/ChatManager.h"
 #include "server/login/LoginServer.h"
 #include "system/lang/SignalException.h"
-#ifdef WITH_SESSION_API
-#include "server/login/SessionAPIClient.h"
-#endif // WITH_SESSION_API
+#ifdef WITH_SWGREALMS_API
+#include "server/login/SWGRealmsAPI.h"
+#endif // WITH_SWGREALMS_API
 #include "ping/PingServer.h"
 #include "status/StatusServer.h"
 #include "web/RESTServer.h"
@@ -30,9 +30,13 @@
 #include "server/zone/managers/frs/FrsManager.h"
 
 #include "server/zone/QuadTree.h"
+#include "server/zone/Octree.h"
 
 #include "engine/core/MetricsManager.h"
 #include "engine/service/ServiceThread.h"
+#include "engine/lua/LuaPanicException.h"
+
+#include "server/zone/managers/statistics/StatisticsManager.h"
 
 ManagedReference<ZoneServer*> ServerCore::zoneServerRef = nullptr;
 SortedVector<String> ServerCore::arguments;
@@ -66,14 +70,16 @@ ServerCore::ServerCore(bool truncateDatabases, const SortedVector<String>& args)
 	zoneServerRef = nullptr;
 	statusServer = nullptr;
 	pingServer = nullptr;
+#ifndef WITH_SWGREALMS_API
 	database = nullptr;
+#endif // !WITH_SWGREALMS_API
 	mantisDatabase = nullptr;
 #ifdef WITH_REST_API
 	restServer = nullptr;
 #endif // WITH_REST_API
-#if WITH_SESSION_API
-	sessionAPIClient = nullptr;
-#endif // WITH_SESSION_API
+#if WITH_SWGREALMS_API
+	swgRealmsAPI = nullptr;
+#endif // WITH_SWGREALMS_API
 
 	truncateAllData = truncateDatabases;
 	arguments = args;
@@ -113,8 +119,14 @@ void ServerCore::registerConsoleCommmands() {
 		return SHUTDOWN;
 	});
 
-	addCommand("logQuadTree", [this](const String& arguments) -> CommandResult {
+	addCommand("logQuadtree", [this](const String& arguments) -> CommandResult {
 		QuadTree::setLogging(!QuadTree::doLog());
+
+		return SUCCESS;
+	});
+
+	addCommand("logOctree", [this](const String& arguments) -> CommandResult {
+		Octree::setLogging(!Octree::doLog());
 
 		return SUCCESS;
 	});
@@ -182,9 +194,29 @@ void ServerCore::registerConsoleCommmands() {
 	});
 
 	addCommand("save", [this](const String& arguments) -> CommandResult {
-		bool forceFull = !arguments.contains("delta");
+		int flags = ObjectManager::SAVE_DELTA;
 
-		ObjectManager::instance()->createBackup(forceFull);
+		if (!arguments.contains("delta") || arguments.contains("full")) {
+			flags = ObjectManager::SAVE_FULL;
+		}
+
+		if (arguments.contains("debug")) {
+			flags |= ObjectManager::SAVE_DEBUG;
+		}
+
+		if (arguments.contains("report")) {
+			flags |= ObjectManager::SAVE_REPORT;
+		}
+
+		if (arguments.contains("dump")) {
+			flags |= ObjectManager::SAVE_DUMP | ObjectManager::SAVE_FULL;
+		}
+
+		if (arguments.contains("json")) {
+			flags |= ObjectManager::SAVE_JSON | ObjectManager::SAVE_FULL;
+		}
+
+		ObjectManager::instance()->createBackup(flags);
 
 		return SUCCESS;
 	});
@@ -281,19 +313,28 @@ void ServerCore::registerConsoleCommmands() {
 	});
 
 	addCommand("shutdown", [this](const String& arguments) -> CommandResult {
+		int flags = ShutdownFlags::DEFAULT;
 		ZoneServer* zoneServer = zoneServerRef.getForUpdate();
 		int minutes = 1;
 
 		try {
 			minutes = UnsignedInteger::valueOf(arguments);
 		} catch (const Exception& e) {
-			System::out << "invalid minutes number expected dec" << endl;
+			System::out << "Usage: shutdown {minutes} {json} {fast}" << endl;
 
 			return ERROR;
 		}
 
+		if (arguments.contains("fast")) {
+			flags |= ShutdownFlags::FAST;
+		}
+
+		if (arguments.contains("json")) {
+			flags |= ShutdownFlags::DUMP_JSON;
+		}
+
 		if (zoneServer != nullptr) {
-			zoneServer->timedShutdown(minutes);
+			zoneServer->timedShutdown(minutes, flags);
 
 			shutdownBlockMutex.lock();
 
@@ -473,14 +514,13 @@ void ServerCore::registerConsoleCommmands() {
 	addCommand("dumpcfg", dumpConfigLambda);
 	addCommand("dumpconfig", dumpConfigLambda);
 
-#ifdef WITH_SESSION_API
-	const auto sessionApiLambda = [this](const String& arguments) -> CommandResult {
-		return SessionAPIClient::instance()->consoleCommand(arguments) ? SUCCESS : ERROR;
+#ifdef WITH_SWGREALMS_API
+	const auto swgRealmsApiLambda = [this](const String& arguments) -> CommandResult {
+		return SWGRealmsAPI::instance()->consoleCommand(arguments) ? SUCCESS : ERROR;
 	};
 
-	addCommand("sessions", sessionApiLambda);
-	addCommand("sessionapi", sessionApiLambda);
-#endif // WITH_SESSION_API
+	addCommand("swgrealms", swgRealmsApiLambda);
+#endif // WITH_SWGREALMS_API
 
 	addCommand("toggleModifiedObjectsDump", [this](const String& arguments) -> CommandResult {
 		DOBObjectManager::setDumpLastModifiedTraces(!DOBObjectManager::getDumpLastModifiedTraces());
@@ -488,6 +528,75 @@ void ServerCore::registerConsoleCommmands() {
 		System::out << "dump last modified traces set to " << DOBObjectManager::getDumpLastModifiedTraces();
 
 		return SUCCESS;
+	});
+
+	addCommand("runLuaFunction", [this](const String& arguments) -> CommandResult {
+		StringTokenizer argTokenizer(arguments);
+
+		argTokenizer.setDelimiter(":");
+
+		String module;
+		String function;
+
+		if (argTokenizer.hasMoreTokens())
+			argTokenizer.getStringToken(module);
+
+		if (argTokenizer.hasMoreTokens())
+			argTokenizer.getStringToken(function);
+
+		if (module.isEmpty() || function.isEmpty()) {
+			System::out << "Usage: runLuaFunction {module}:{function}" << endl;
+
+			return ERROR;
+		}
+
+		System::out << "Attemping to run " << module << ":" << function << endl;
+
+		Lua* lua = DirectorManager::instance()->getLuaInstance();
+		lua_State* L = lua->getLuaState();
+		CommandResult cmdResult = NOTFOUND;
+
+		try {
+			if (!lua->checkStack(0)) {
+				error() << "Warning Lua Stack is not clean!";
+			}
+
+			UniqueReference<LuaFunction*> func(lua->createFunction(module, function, 1));
+
+			while (argTokenizer.hasMoreTokens()) {
+				String arg;
+				argTokenizer.getStringToken(arg);
+				*func << arg;
+			}
+
+			if (func->callFunction() == nullptr) {
+				String errorMessage = lua_tostring(L, -1);
+
+				lua_pop(L, 1);
+
+				System::out << "Failed to runLuaFunction " << module << ":" << function << ": " << errorMessage << endl;
+
+				cmdResult = ERROR;
+			} else {
+				lua_pop(L, 1);
+
+				String result;
+
+				if (lua_type(L, 0) == LUA_TSTRING) {
+					result = lua_tostring(L, 0);
+				} else {
+					result = "<" + (String)lua_typename(L, lua_type(L, 0)) + ">";
+				}
+
+				System::out << "runLuaFunction " << module << ":" << function << ": result=[" << result << "]" << endl;
+
+				cmdResult = SUCCESS;
+			}
+		} catch (const Exception& e) {
+			System::out << "Exception in runLuaFunction " << module << ":" << function << " - " << e.getMessage() << endl << Lua::dumpStack(L);
+		}
+
+		return cmdResult;
 	});
 
 	debug() << "registered " << consoleCommands.size() << " console commands.";
@@ -531,7 +640,9 @@ void ServerCore::initializeCoreContext() {
 	Thread::setThreadInitializer(new ThreadHook());
 }
 
-void ServerCore::signalShutdown() {
+void ServerCore::signalShutdown(ShutdownFlags flags) {
+	nextShutdownFlags = flags;
+
 	shutdownBlockMutex.lock();
 
 	waitCondition.broadcast(&shutdownBlockMutex);
@@ -540,6 +651,8 @@ void ServerCore::signalShutdown() {
 }
 
 void ServerCore::initialize() {
+	StatisticsManager::instance()->markCoreStart(Thread::getProcessID());
+
 	info(true) << "Server start, pid: "
 		<< Thread::getProcessID() << ", time: " << Time().getFormattedTime();
 
@@ -555,7 +668,9 @@ void ServerCore::initialize() {
 	try {
 		ObjectManager* objectManager = ObjectManager::instance();
 
+#ifndef WITH_SWGREALMS_API
 		database = new ServerDatabase(configManager);
+#endif // !WITH_SWGREALMS_API
 
 		mantisDatabase = new MantisDatabase(configManager);
 
@@ -578,7 +693,12 @@ void ServerCore::initialize() {
 		if (configManager->getMakeLogin()) {
 			loginServer = new LoginServer(configManager);
 			loginServer->deploy("LoginServer");
-			database->instance()->executeStatement("TRUNCATE TABLE sessions");
+
+#ifndef WITH_SWGREALMS_API
+			if (!ConfigManager::instance()->getLoginEnableSessionId()) {
+				database->instance()->executeStatement("TRUNCATE TABLE sessions");
+			}
+#endif
 		}
 
 		if (configManager->getMakeZone()) {
@@ -601,11 +721,11 @@ void ServerCore::initialize() {
 		restServer->start();
 #endif // WITH_REST_API
 
-#if WITH_SESSION_API
+#if WITH_SWGREALMS_API
 		if (ConfigManager::instance()->getString("Core3.Login.API.BaseURL", "").length() > 0) {
-			sessionAPIClient = SessionAPIClient::instance();
+			swgRealmsAPI = SWGRealmsAPI::instance();
 		}
-#endif // WITH_SESSION_API
+#endif // WITH_SWGREALMS_API
 
 		ZoneServer* zoneServer = zoneServerRef.get();
 
@@ -628,6 +748,7 @@ void ServerCore::initialize() {
 			int galaxyID = configManager->getZoneGalaxyID();
 
 			try {
+#ifndef WITH_SWGREALMS_API
 				if (zonePort == 0) {
 					const String query = "SELECT port FROM galaxy WHERE galaxy_id = "
 								   + String::valueOf(galaxyID);
@@ -637,10 +758,35 @@ void ServerCore::initialize() {
 						zonePort = result->getInt(0);
 					}
 				}
+#else // WITH_SWGREALMS_API
+				if (zonePort == 0) {
+					auto swgRealmsAPI = SWGRealmsAPI::instance();
 
+					if (swgRealmsAPI != nullptr) {
+						auto galaxyOpt = swgRealmsAPI->getGalaxyEntry(galaxyID);
+
+						if (galaxyOpt.has_value()) {
+							zonePort = galaxyOpt.value().getPort();
+						} else {
+							error("Failed to load galaxy port for galaxy_id " + String::valueOf(galaxyID));
+						}
+					}
+				}
+#endif // WITH_SWGREALMS_API
+
+#ifndef WITH_SWGREALMS_API
 				database->instance()->executeStatement(
 						"DELETE FROM characters_dirty WHERE galaxy_id = "
 						+ String::valueOf(galaxyID));
+#else // WITH_SWGREALMS_API
+			auto swgRealmsAPI = SWGRealmsAPI::instance();
+			if (swgRealmsAPI != nullptr) {
+				String errorMessage;
+				if (!swgRealmsAPI->rollbackCharactersBlocking(galaxyID, errorMessage)) {
+					error() << "Failed to rollback uncommitted characters: " << errorMessage;
+				}
+			}
+#endif // WITH_SWGREALMS_API
 			} catch (const DatabaseException &e) {
 				fatal(e.getMessage());
 			}
@@ -674,17 +820,20 @@ void ServerCore::initialize() {
 
 		ObjectManager::instance()->scheduleUpdateToDatabase();
 
+		StatisticsManager::instance()->markCoreInitialized();
+
 		info("initialized", true);
 
 		System::flushStreams();
 
-#if WITH_SESSION_API
+#if WITH_SWGREALMS_API
 		if (ConfigManager::instance()->getString("Core3.Login.API.BaseURL", "").length() > 0) {
 			if (configManager != nullptr) {
-				sessionAPIClient->notifyGalaxyStart(configManager->getZoneGalaxyID());
+				swgRealmsAPI->notifyGalaxyStart(configManager->getZoneGalaxyID());
+				swgRealmsAPI->scheduleMetricsPublish();
 			}
 		}
-#endif // WITH_SESSION_API
+#endif // WITH_SWGREALMS_API
 
 		if (arguments.contains("playercleanup") && zoneServer != nullptr) {
 			zoneServer->getPlayerManager()->cleanupCharacters();
@@ -712,7 +861,11 @@ void ServerCore::run() {
 }
 
 void ServerCore::shutdown() {
-	info(true) << "shutting down server..";
+	info(true) << "shutting down server.. flags = "
+		<< (nextShutdownFlags == ShutdownFlags::DEFAULT) << " DEFAULT"
+		<< (nextShutdownFlags & ShutdownFlags::FAST) << " FAST"
+		<< (nextShutdownFlags & ShutdownFlags::DUMP_JSON) << " DUMP_JSON"
+		;
 
 	handleCmds = false;
 
@@ -725,10 +878,18 @@ void ServerCore::shutdown() {
 	}
 #endif // WITH_REST_API
 
+	bool haveSave = false;
+
 	ObjectManager* objectManager = ObjectManager::instance();
 
-	while (objectManager->isObjectUpdateInProgress())
-		Thread::sleep(500);
+	if (objectManager->isObjectUpdateInProgress()) {
+		haveSave = true;
+
+		info(true) << "Shutdown waiting for in-progress save to complete...";
+
+		while (objectManager->isObjectUpdateInProgress())
+			Thread::sleep(500);
+	}
 
 	objectManager->cancelDeleteCharactersTask();
 	objectManager->cancelUpdateModifiedObjectsTask();
@@ -745,25 +906,23 @@ void ServerCore::shutdown() {
 
 		Thread::sleep(2000);
 
-		info("Disconnecting all players", true);
+		if (nextShutdownFlags & ShutdownFlags::FAST) {
+			info(true) << "Skip disconnecting players";
+		} else {
+			info(true) << "Disconnecting all players";
 
-		PlayerManager* playerManager = zoneServer->getPlayerManager();
+			PlayerManager* playerManager = zoneServer->getPlayerManager();
 
-		playerManager->stopOnlinePlayerLogTask();
-		playerManager->disconnectAllPlayers();
+			playerManager->stopOnlinePlayerLogTask();
+			playerManager->disconnectAllPlayers();
 
-		int count = 0;
-		while (zoneServer->getConnectionCount() > 0 && count < 20) {
-			Thread::sleep(500);
-			count++;
-		}
+			int count = 0;
+			while (zoneServer->getConnectionCount() > 0 && count < 20) {
+				Thread::sleep(500);
+				count++;
+			}
 
-		info("All players disconnected", true);
-
-		auto frsManager = zoneServer->getFrsManager();
-
-		if (frsManager != nullptr) {
-			frsManager->cancelTasks();
+			info("All players disconnected", true);
 		}
 	}
 
@@ -781,12 +940,20 @@ void ServerCore::shutdown() {
 
 	Thread::sleep(5000);
 
-	objectManager->createBackup(true);
+	auto backupFlags = ObjectManager::SAVE_FULL | ObjectManager::SAVE_REPORT;
+
+	if (nextShutdownFlags & ShutdownFlags::DUMP_JSON) {
+		info(true) << "Backing up with JSON dump of in-ram objects.";
+
+		backupFlags |= ObjectManager::SAVE_JSON;
+	}
+
+	objectManager->createBackup(backupFlags);
 
 	while (objectManager->isObjectUpdateInProgress())
 		Thread::sleep(500);
 
-	info("database backup done", true);
+	info(true) << "database backup done";
 
 	objectManager->cancelUpdateModifiedObjectsTask();
 
@@ -821,23 +988,28 @@ void ServerCore::shutdown() {
 
 	objectManager->finalizeInstance();
 
-#ifdef WITH_SESSION_API
-	if (sessionAPIClient) {
+#ifdef WITH_SWGREALMS_API
+	if (swgRealmsAPI) {
 		if (configManager != nullptr) {
-			sessionAPIClient->notifyGalaxyShutdown();
+			swgRealmsAPI->notifyGalaxyShutdown();
 		}
 
-		sessionAPIClient->finalizeInstance();
+		info(true) << "Finalize SWGRealmsAPI...";
+		swgRealmsAPI->finalizeInstance();
+		swgRealmsAPI = nullptr;
+		info(true) << "Finalized SWGRealmsAPI...";
 	}
-#endif // WITH_SESSION_API
+#endif // WITH_SWGREALMS_API
 
 	configManager = nullptr;
 	metricsManager = nullptr;
 
+#ifndef WITH_SWGREALMS_API
 	if (database != nullptr) {
 		delete database;
 		database = nullptr;
 	}
+#endif // !WITH_SWGREALMS_API
 
 	if (mantisDatabase != nullptr) {
 		delete mantisDatabase;
@@ -958,12 +1130,14 @@ void ServerCore::processConfig() {
 		warning("missing config file.. loading default values");
 }
 
+#ifndef WITH_SWGREALMS_API
 int ServerCore::getSchemaVersion() {
 	if (instance != nullptr && instance->database != nullptr)
 		return instance->database->getSchemaVersion();
 
 	return -1;
 }
+#endif // !WITH_SWGREALMS_API
 
 coredetail::ConsoleReaderService::ConsoleReaderService(ServerCore* serverCoreInstance) : ServiceThread("ConsoleReader"), core(serverCoreInstance) {
 }

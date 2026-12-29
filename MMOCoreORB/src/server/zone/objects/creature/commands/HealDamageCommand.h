@@ -5,7 +5,6 @@
 #ifndef HEALDAMAGECOMMAND_H_
 #define HEALDAMAGECOMMAND_H_
 
-#include "server/zone/objects/building/BuildingObject.h"
 #include "server/zone/objects/scene/SceneObject.h"
 #include "server/zone/objects/tangible/pharmaceutical/StimPack.h"
 #include "server/zone/objects/tangible/pharmaceutical/RangedStimPack.h"
@@ -68,17 +67,15 @@ public:
 	void doAnimationsRange(CreatureObject* creature, CreatureObject* creatureTarget, int oid, float range) const {
 		String crc;
 
-		if (range < 10.0f) {
-			crc = "throw_grenade_near_healing";
-		}
-		else if (10.0f <= range && range < 20.0f) {
-			crc = "throw_grenade_medium_healing";
-		}
-		else {
-			crc = "throw_grenade_far_healing";
+		if (range < 20.0f) {
+			crc = "throw_grenade_near_healing_longrange";
+		} else if (range >= 20.0f && range < 40.0f) {
+			crc = "throw_grenade_medium_healing_longrange";
+		} else {
+			crc = "throw_grenade_far_healing_longrange";
 		}
 
-		CombatAction* action = new CombatAction(creature, creatureTarget,  crc.hashCode(), 1, 0L);
+		CombatAction* action = new CombatAction(creature, creatureTarget, crc.hashCode(), 1, 0L);
 		creature->broadcastMessage(action, true);
 	}
 
@@ -124,9 +121,11 @@ public:
 			return false;
 		}
 
-		PlayerManager* playerManager = server->getPlayerManager();
-
 		if (creature != creatureTarget && !CollisionManager::checkLineOfSight(creature, creatureTarget)) {
+			return false;
+		}
+
+		if (!playerEntryCheck(creature, creatureTarget)) {
 			return false;
 		}
 
@@ -322,7 +321,7 @@ public:
 
 			CloseObjectsVector* closeObjectsVector = (CloseObjectsVector*) areaCenter->getCloseObjects();
 
-			SortedVector<QuadTreeEntry*> closeObjects;
+			SortedVector<TreeEntry*> closeObjects;
 			closeObjectsVector->safeCopyReceiversTo(closeObjects, CloseObjectsVector::CREOTYPE);
 
 			for (int i = 0; i < closeObjects.size(); i++) {
@@ -344,31 +343,6 @@ public:
 
 				if (!creatureTarget->isHealableBy(creature))
 					continue;
-
-				if (creature->isPlayerCreature() && object->getParentID() != 0 && creature->getParentID() != object->getParentID()) {
-					Reference<CellObject*> targetCell = object->getParent().get().castTo<CellObject*>();
-
-					if (targetCell != nullptr) {
-						if (object->isPlayerCreature()) {
-							auto perms = targetCell->getContainerPermissions();
-
-							if (!perms->hasInheritPermissionsFromParent()) {
-								if (!targetCell->checkContainerPermission(creature, ContainerPermissions::WALKIN))
-									continue;
-							}
-						}
-
-						ManagedReference<SceneObject*> parentSceneObject = targetCell->getParent().get();
-
-						if (parentSceneObject != nullptr) {
-							BuildingObject* buildingObject = parentSceneObject->asBuildingObject();
-
-							if (buildingObject != nullptr && !buildingObject->isAllowedEntry(creature))
-								continue;
-						}
-					}
-				}
-
 
 				if (creature != creatureTarget && checkForArenaDuel(creatureTarget))
 					continue;
@@ -449,6 +423,9 @@ public:
 			}
 		}
 
+		if (stimPack == nullptr)
+			return GENERALERROR;
+
 		int mindCostNew = creature->calculateCostAdjustment(CreatureAttribute::FOCUS, mindCost);
 
 		if (!canPerformSkill(creature, targetCreature, stimPack, mindCostNew))
@@ -456,8 +433,12 @@ public:
 
 		float rangeToCheck = 7;
 
-		if (stimPack->isRangedStimPack())
-			rangeToCheck = (cast<RangedStimPack*>(stimPack.get()))->getRange();
+		if (stimPack->isRangedStimPack()) {
+			float packRange = (cast<RangedStimPack*>(stimPack.get()))->getRange();
+			float healRange = (float)(creature->getSkillMod("healing_range") / 100.0f) * 14;
+
+			rangeToCheck = packRange + healRange;
+		}
 
 		if(!checkDistance(creature, targetCreature, rangeToCheck))
 			return TOOFAR;
@@ -467,32 +448,8 @@ public:
 			return GENERALERROR;
 		}
 
-		if (creature->isPlayerCreature() && targetCreature->getParentID() != 0 && creature->getParentID() != targetCreature->getParentID()) {
-			Reference<CellObject*> targetCell = targetCreature->getParent().get().castTo<CellObject*>();
-
-			if (targetCell != nullptr) {
-				if (!targetCreature->isPlayerCreature()) {
-					auto perms = targetCell->getContainerPermissions();
-
-					if (!perms->hasInheritPermissionsFromParent()) {
-						if (!targetCell->checkContainerPermission(creature, ContainerPermissions::WALKIN)) {
-							creature->sendSystemMessage("@combat_effects:cansee_fail"); // You cannot see your target.
-							return GENERALERROR;
-						}
-					}
-				}
-
-				ManagedReference<SceneObject*> parentSceneObject = targetCell->getParent().get();
-
-				if (parentSceneObject != nullptr) {
-					BuildingObject* buildingObject = parentSceneObject->asBuildingObject();
-
-					if (buildingObject != nullptr && !buildingObject->isAllowedEntry(creature)) {
-						creature->sendSystemMessage("@combat_effects:cansee_fail"); // You cannot see your target.
-						return GENERALERROR;
-					}
-				}
-			}
+		if (!playerEntryCheck(creature, targetCreature)) {
+			return GENERALERROR;
 		}
 
 		uint32 stimPower = stimPack->calculatePower(creature, targetCreature);

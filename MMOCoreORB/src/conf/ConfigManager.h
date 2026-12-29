@@ -183,7 +183,7 @@ namespace conf {
 		ReadWriteLock mutex;
 
 	private:
-		ConfigDataItem* findItem(const String& name) const;
+		ConfigDataItem* findItem(const String& name, unsigned int accountID = 0) const;
 		bool updateItem(const String& name, ConfigDataItem* newItem);
 
 		bool parseConfigData(const String& prefix, bool isGlobal = false, int maxDepth = 5);
@@ -193,6 +193,17 @@ namespace conf {
 
 		void incrementConfigVersion() {
 			configVersion.increment();
+		}
+
+		String withAccount(const String& name, unsigned int accountID) const {
+			if (accountID == 0) {
+				return name;
+			}
+
+			StringBuffer acctFlag;
+			acctFlag << "Core3.AccountFlags." << accountID << "." << name;
+
+			return acctFlag.toString();
 		}
 
 	public:
@@ -216,16 +227,20 @@ namespace conf {
 		}
 
 		// General config functions
-		bool contains(const String& name) const;
+		bool contains(const String& name, unsigned int accountID = 0) const;
 		int getUsageCounter(const String& name) const;
-		int getInt(const String& name, int defaultValue);
-		bool getBool(const String& name, bool defaultValue);
-		float getFloat(const String& name, float defaultValue);
-		const String& getString(const String& name, const String& defaultValue);
-		const Vector<String>& getStringVector(const String& name);
-		const SortedVector<String>& getSortedStringVector(const String& name);
-		const Vector<int>& getIntVector(const String& name);
+		int getInt(const String& name, int defaultValue, unsigned int accountID = 0);
+		bool getBool(const String& name, bool defaultValue, unsigned int accountID = 0);
+		float getFloat(const String& name, float defaultValue, unsigned int accountID = 0);
+		const String& getString(const String& name, const String& defaultValue, unsigned int accountID = 0);
+		const Vector<String>& getStringVector(const String& name, unsigned int accountID = 0);
+		const SortedVector<String>& getSortedStringVector(const String& name, unsigned int accountID = 0);
+		const Vector<int>& getIntVector(const String& name, unsigned int accountID = 0);
 		bool getAsJSON(const String& target, JSONSerializationType& jsonData);
+
+		Logger::LogLevel getLogLevel(const String& name, Logger::LogLevel defaultValue, unsigned int accountID = 0) {
+			return static_cast<Logger::LogLevel>(getInt(name, (int)defaultValue, accountID));
+		}
 
 		bool setNumber(const String& name, lua_Number newValue);
 		bool setInt(const String& name, int newValue);
@@ -329,6 +344,20 @@ namespace conf {
 			return cachedProgressMonitors;
 		}
 
+		inline bool includeFactionPetsForMissionDifficulty() {
+			// Use cached value as this a hot item called in lots of loops
+			static uint32 cachedVersion = 0;
+			static bool cachedValue;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedValue = getBool("Core3.MissionManager.IncludeFactionPets", true);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedValue;
+		}
+
 		inline int getDBPort() {
 			return getInt("Core3.DBPort", 3306);
 		}
@@ -355,6 +384,10 @@ namespace conf {
 
 		inline int getMantisPort() {
 			return getInt("Core3.MantisPort", 3306);
+		}
+
+		inline const String& getLatestTre() {
+			return getString("Core3.TreManager.LatestTre", "default_patch.tre");
 		}
 
 		inline const Vector<String>& getTreFiles() {
@@ -461,6 +494,10 @@ namespace conf {
 			return getSortedStringVector("Core3.ZonesEnabled");
 		}
 
+		const SortedVector<String>& getEnabledSpaceZones() {
+			return getSortedStringVector("Core3.SpaceZonesEnabled");
+		}
+
 		inline int getPurgeDeletedCharacters() {
 			return getInt("Core3.PurgeDeletedCharacters", 10); // In minutes
 		}
@@ -551,7 +588,14 @@ namespace conf {
 
 			if (configVersion.get() > cachedVersion) {
 				Locker guard(&mutex);
-				cachedSessionStatsSeconds = getInt("Core3.SessionStatsSeconds", 3600);
+				cachedSessionStatsSeconds = getInt("Core3.SessionStatsSeconds", 1800);
+#ifndef WITH_DEV_MODE
+				if (cachedSessionStatsSeconds < 300) {
+					cachedSessionStatsSeconds = 300;
+				} else if (cachedSessionStatsSeconds > 3600) {
+					cachedSessionStatsSeconds = 3600;
+				}
+#endif // !WITH_DEV_MODE
 				cachedVersion = configVersion.get();
 			}
 
@@ -573,6 +617,245 @@ namespace conf {
 			}
 
 			return cachedOnlineLogSize;
+		}
+
+		inline String getNoTradeMessage() {
+			static uint32 cachedVersion = 0;
+			static String cachedNoTradeMessage;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedNoTradeMessage = getString("Core3.TangibleObject.NoTradeMessage", "");
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedNoTradeMessage;
+		}
+
+		inline String getForceNoTradeMessage() {
+			static uint32 cachedVersion = 0;
+			static String cachedForceNoTradeMessage;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedForceNoTradeMessage = getString("Core3.TangibleObject.ForceNoTradeMessage", "");
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedForceNoTradeMessage;
+		}
+
+		inline String getForceNoTradeADKMessage() {
+			static uint32 cachedVersion = 0;
+			static String cachedForceNoTradeADKMessage;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedForceNoTradeADKMessage = getString("Core3.TangibleObject.ForceNoTradeADKMessage", "");
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedForceNoTradeADKMessage;
+		}
+
+		inline uint32 getAiAgentConsoleThrottle() {
+			static uint32 cachedVersion = 0;
+			static uint32 cachedValue;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+#ifdef DEBUG_AI
+				cachedValue = getInt("Core3.AiAgent.ConsoleThrottle", 1);
+#else // !DEBUG_AI
+				cachedValue = getInt("Core3.AiAgent.ConsoleThrottle", 100);
+#endif // DEBUG_AI
+				if (cachedVersion <= 0) {
+					cachedVersion = 1;
+				}
+
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedValue;
+		}
+
+#ifdef DEBUG_AI
+		inline bool getAiAgentLoadTesting() {
+			static uint32 cachedVersion = 0;
+			static bool cachedAiAgentLoadTesting;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedAiAgentLoadTesting = getBool("Core3.AiAgent.AiAgentLoadTesting", false);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedAiAgentLoadTesting;
+		}
+#endif // DEBUG_AI
+
+		inline bool isPvpBroadcastChannelEnabled() {
+			static uint32 cachedVersion = 0;
+			static bool cachedPvpBroadcastChannel;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedPvpBroadcastChannel = getBool("Core3.ChatManager.PvpBroadcastChannel", false);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedPvpBroadcastChannel;
+		}
+
+		inline bool useCovertOvertSystem() {
+			static uint32 cachedVersion = 0;
+			static bool cachedCovertOvertSystem;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedCovertOvertSystem = getBool("Core3.GCWManager.useCovertOvertSystem", false);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedCovertOvertSystem;
+		}
+
+		inline bool getLoginEnableSessionId() {
+			static uint32 cachedVersion = 0;
+			static bool cachedEnableSessionId;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedEnableSessionId = getBool("Core3.Login.EnableSessionId", false);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedEnableSessionId;
+		}
+
+		inline int getMinLairSpawnInterval() {
+			static uint32 cachedVersion = 0;
+			static int cachedMinSpawnDelay;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedMinSpawnDelay = getInt("Core3.Regions.minimumLairSpawnInterval", 5000);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedMinSpawnDelay;
+		}
+
+		inline int getMinSpaceSpawnInterval() {
+			static uint32 cachedVersion = 0;
+			static int cachedMinSpaceSpawnDelay;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedMinSpaceSpawnDelay = getInt("Core3.Regions.minimumSpaceSpawnInterval", 5000);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedMinSpaceSpawnDelay;
+		}
+
+		inline bool disableWorldSpawns() {
+			static uint32 cachedVersion = 0;
+			static bool cachedDisableWorldSpawns;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedDisableWorldSpawns = getBool("Core3.Regions.DisableWorldSpawns", false);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedDisableWorldSpawns;
+		}
+
+		inline bool disableSpaceSpawns() {
+			static uint32 cachedVersion = 0;
+			static bool cachedDisableSpaceSpawns;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedDisableSpaceSpawns = getBool("Core3.Regions.DisableSpaceSpawns", false);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedDisableSpaceSpawns;
+		}
+
+		inline float getSpawnCheckRange() {
+			static uint32 cachedVersion = 0;
+			static float cachedSpawnRange;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedSpawnRange = getFloat("Core3.Regions.spawnCheckRange", 64.f);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedSpawnRange;
+		}
+
+		inline float getSpaceSpawnCheckRange() {
+			static uint32 cachedVersion = 0;
+			static float cachedSpaceSpawnRange;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedSpaceSpawnRange = getFloat("Core3.Regions.spaceSpawnCheckRange", 1024.f);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedSpaceSpawnRange;
+		}
+
+		inline bool getLootDebugAttributes() {
+			static uint32 cachedVersion = 0;
+			static bool cachedValue;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedValue = getBool("Core3.LootManager.DebugAttributes", false);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedValue;
+		}
+
+
+		/*
+
+			JTL Configs
+
+		*/
+
+
+		inline bool isJtlEnabled() {
+			static uint32 cachedVersion = 0;
+			static bool cachedJtlEnabled;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedJtlEnabled = getBool("Core3.JTL.JTLEnabled", false);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedJtlEnabled;
+		}
+
+		inline bool launchFromDevice() {
+			static uint32 cachedVersion = 0;
+			static bool cachedLaunchFromDevice;
+
+			if (configVersion.get() > cachedVersion) {
+				Locker guard(&mutex);
+				cachedLaunchFromDevice = getBool("Core3.JTL.LaunchFromDevice", false);
+				cachedVersion = configVersion.get();
+			}
+
+			return cachedLaunchFromDevice;
 		}
 	};
 }

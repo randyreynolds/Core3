@@ -57,31 +57,55 @@ enum class TrxCode {
 	// SWGEmu Specific Codes
 	ACCESSFEE            = 100, // Access Fee
 	ADMINCOMMAND,               // From an admin command
+	ADKAPPLY,                   // Apply and ADK to item
+	ADKREMOVE,                  // Remove ADK from item
+	APPLYATTACHMENT,            // Apply Attachment to item
 	AUCTIONADDSALE,             // addSaleItem()
 	AUCTIONBID,                 // Auction Bid Escrow
 	AUCTIONEXPIRED,             // Never retrieved and expired
 	AUCTIONRETRIEVE,            // retrieveItem()
+	CAMPPLACED,                 // Camp Placed
 	CHARACTERBUILDER,           // Character Builder
+	CHARACTERDELETE,            // Delete Character
 	CITYINCOMETAX,              // City income taxes
 	CITYSALESTAX,               // City Sales taxes
 	CITYTREASURY,               // City Treasury
+	COMBATSTATS,                // Combat Stats
 	CRAFTINGSESSION,            // Crafting Session
+	CREDITCHIP,             	// Space CreditChip Looted
+	CREDITCHIPCLAIM,            // Space CreditChip Claimed
+	DATABASECOMMIT,             // Database Commit
+	DESTROYSTRUCTURE,           // Structure destroyed by system (maintenance etc)
+	EXPERIENCE,                 // Player experience change
 	EXTRACTCRATE,               // Extract item from crate
 	FACTORYOPERATION,           // Factory operations
+	FISHING,                    // Fishing Loot
 	FORAGED,                    // Foraged items
 	HARVESTED,                  // Harvested items
 	IMAGEDESIGN,                // Image Design Fees
 	INSTANTBUY,                 // Instant Buy
 	LOTTERYDROID,               // Lottery Droid
 	LUASCRIPT,                  // LUA Script
+	LUALOOT,                    // Loot from LUA Scripts
+	MINED,                      // Resouces mined by installations
+	MISSIONCOMPLETE,            // Mission Completed Summary
 	NPCLOOTCLAIM,               // NPC Loot Claimed
 	PERMISSIONLIST,             // Permission List changes
 	PLAYERMISCACTION,           // Misc player action
 	PLAYERTIP,                  // sui Tip
 	PLAYERTRADE,                // Player Trade
+	PLAYERDIED,                 // Player Died
+	PLAYERLINKDEAD,             // Player Link Dead
+	PLAYERLOGGINGOUT,           // Player Logging Out
+	PLAYEROFFLINE,              // Player Offline
+	PLAYERONLINE,               // Player Online
 	RECYCLED,                   // Recycled Items
+	SESSIONSTATS,               // Session Statistics
 	SERVERDESTROYOBJECT,        // /serverDestroyObject command
+	SHIPDEEDPURCHASE,           // Purchase of a ship deed from chassis dealer
+	SHIPREDEED,                 // ReDeeding a ship from datapad
 	SLICECONTAINER,             // Slicing session on a container
+	SPACELOOTSOLD,              // Selling of space loot to chassis dealer
 	STRUCTUREDEED,              // Structure deed trxs
 	TRANSFERITEMMISC,           // /transferitemmisc command
 	TRANSFERSTRUCT,             // Transfer Structure
@@ -117,7 +141,12 @@ class TransactionLog {
 	bool mCommitted = false;
 	bool mAborted = false;
 	bool mExportRelated = false;
+	bool mLogged = false;
+	int mMaxDepth = 4;
 	StringBuffer mError;
+	Vector3 mWorldPosition;
+	String mZoneName;
+	String mWorldPositionContext;
 	Vector<uint64> mRelatedObjects;
 	SortedVector<uint64> mChildObjects;
 	JSONSerializationType mState = JSONSerializationType::object();
@@ -144,7 +173,9 @@ public:
 
 	TransactionLog(TrxCode code, SceneObject* dst, CAPTURE_CALLER_DECLARE)
 		: TransactionLog((SceneObject*)nullptr, dst, (SceneObject*)nullptr, code, false, file, function, line) {
-			mAutoCommit = false;
+			if (!isStat(code)) {
+				mAutoCommit = false;
+			}
 	}
 
 	TransactionLog(SceneObject* src, TrxCode code, uint amount, bool isCash = true, CAPTURE_CALLER_DECLARE)
@@ -165,6 +196,27 @@ public:
 		*this = rhs;
 	}
 
+	TransactionLog newChild() {
+		TransactionLog child;
+
+		// Copy limited properties from parent
+		child.mEnabled = mEnabled;
+		child.mDebug = mDebug;
+		child.mExportRelated = mExportRelated;
+		child.mWorldPosition = mWorldPosition;
+		child.mWorldPositionContext = mWorldPositionContext;
+		child.mZoneName = mZoneName;
+		child.mContext = mContext;
+		child.mTransaction["trxId"] = getNewTrxID();
+		child.mTransaction["trxGroup"] = getTrxGroup();
+		child.mTransaction["code"] = mTransaction["code"];
+		child.mTransaction["src"] = mTransaction["src"];
+		child.mTransaction["dst"] = mTransaction["dst"];
+		child.mTransaction["subject"] = mTransaction["subject"];
+
+		return child;
+	}
+
 	TransactionLog& operator=(const TransactionLog& rhs) {
 		if (this == &rhs) {
 			return *this;
@@ -177,6 +229,9 @@ public:
 		mAborted = rhs.mAborted;
 		mExportRelated = rhs.mExportRelated;
 		mError << rhs.mError;
+		mWorldPosition = rhs.mWorldPosition;
+		mWorldPositionContext = rhs.mWorldPositionContext;
+		mZoneName = rhs.mZoneName;
 		mRelatedObjects = rhs.mRelatedObjects;
 		mChildObjects = rhs.mChildObjects;
 		mState = rhs.mState;
@@ -259,6 +314,8 @@ public:
 
 	void setSubject(SceneObject* subject, bool exportSubject = false);
 
+	void setExperience(const String& xpType, int xpAdd, int xpTotal);
+
 	bool getAutoCommit() const {
 		return mAutoCommit;
 	}
@@ -271,11 +328,26 @@ public:
 		return mDebug;
 	}
 
+	bool isAborted() const {
+		return mAborted;
+	}
+
 	bool isVerbose() const {
 		return getVerbose();
 	}
 
+	void setMaxDepth(int maxDepth) {
+		mMaxDepth = maxDepth;
+	}
+
+	int getMaxDepth() const {
+		return mMaxDepth;
+	}
+
 	const String getTrxID() const {
+		if (!isEnabled())
+			return "disabled";
+
 		return String(mTransaction["trxId"].get<std::string>());
 	}
 
@@ -292,9 +364,10 @@ public:
 		catchAndLog(__FUNCTION__, [&]() -> void { mState[key] = value; });
 	}
 
-	void addStateWorldPosition(String baseKeyName, SceneObject* scno);
+	void addWorldPosition(String context, SceneObject* scno);
 
-	static const String getNewTrxID();
+	// Source codes: 0=TransactionLog, 1=SWGRealmsAPI, 2=ig-88a, 3=reserved
+	static const String getNewTrxID(uint8 source = 0);
 
 	static bool getVerbose();
 
@@ -303,6 +376,9 @@ public:
 	void exportRelated();
 
 private:
+	TransactionLog() {
+	};
+
 	static AtomicInteger exportBacklog;
 
 	void catchAndLog(const char* functioName, Function<void()> function);
@@ -344,4 +420,29 @@ private:
 	void writeLog();
 
 	static const String trxCodeToString(TrxCode code);
+
+	static bool isStat(TrxCode code) {
+		switch (code) {
+			case TrxCode::COMBATSTATS:
+			case TrxCode::CORPSEEXPIRATION:
+			case TrxCode::CRAFTINGSESSION:
+			case TrxCode::DATABASECOMMIT:
+			case TrxCode::EXPERIENCE:
+			case TrxCode::JABBASPALACE:
+			case TrxCode::NEWBIETUTORIAL:
+			case TrxCode::PLAYERDIED:
+			case TrxCode::PLAYERLINKDEAD:
+			case TrxCode::PLAYERLOGGINGOUT:
+			case TrxCode::PLAYEROFFLINE:
+			case TrxCode::PLAYERONLINE:
+			case TrxCode::SESSIONSTATS:
+			case TrxCode::POISYSTEM:
+			case TrxCode::SKILLTRAININGSYSTEM:
+			case TrxCode::TESTACCOUNT:
+				return true;
+
+			default:
+				return false;
+		}
+	}
 };

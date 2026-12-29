@@ -2,6 +2,7 @@ rogue_marauder = Creature:new {
 	objectName = "",
 	randomNameType = NAME_GENERIC,
 	randomNameTag = true,
+	mobType = MOB_NPC,
 	customName = "a Rogue Marauder",
 	socialGroup = "self",
 	faction = "",
@@ -39,25 +40,21 @@ rogue_marauder = Creature:new {
 	lootGroups = {
 		{
 			groups = {
-				{group = "pistols", chance = 750000},
-				{group = "carbines", chance = 750000},
-				{group = "rifles", chance = 750000},
-				{group = "melee_baton", chance = 1000000},
-				{group = "loot_kit_parts", chance = 1000000},
-				{group = "armor_attachments", chance = 500000},
-				{group = "clothing_attachments", chance = 500000},
-				{group = "bone_armor", chance = 800000},
-				{group = "chitin_armor", chance = 800000},
-				{group = "mabari_armor", chance = 800000},
-				{group = "tantel_armor", chance = 800000},
-				{group = "ubese_armor", chance = 800000},
-				{group = "color_crystals", chance = 750000},
+				{group = "endor_marauder_tier_2", chance = 10000000}
 			}
 		}
 	},
-	weapons = {"pirate_weapons_heavy"},
+
+	-- Primary and secondary weapon should be different types (rifle/carbine, carbine/pistol, rifle/unarmed, etc)
+	-- Unarmed should be put on secondary unless the mobile doesn't use weapons, in which case "unarmed" should be put primary and "none" as secondary
+	primaryWeapon = "pirate_carbine",
+	secondaryWeapon = "pirate_sword",
 	conversationTemplate = "",
-	attacks = merge(riflemanmaster,pistoleermaster,carbineermaster,brawlermaster)
+	
+	-- primaryAttacks and secondaryAttacks should be separate skill groups specific to the weapon type listed in primaryWeapon and secondaryWeapon
+	-- Use merge() to merge groups in creatureskills.lua together. If a weapon is set to "none", set the attacks variable to empty brackets
+	primaryAttacks = merge(carbineermaster,marksmanmaster),
+	secondaryAttacks = brawlermaster
 }
 
 CreatureTemplates:addCreatureTemplate(rogue_marauder, "rogue_marauder")

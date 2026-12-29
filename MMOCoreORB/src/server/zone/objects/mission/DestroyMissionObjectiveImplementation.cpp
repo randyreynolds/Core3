@@ -208,10 +208,13 @@ void DestroyMissionObjectiveImplementation::spawnLair() {
 	 		return;
 	 	}
 
+		String lairName = lair->getName();
+
 	 	Locker llocker(lairObject);
 
+		lairObject->setObjectName("@lair_n:" + lairName, false);
 	 	lairObject->setFaction(lair->getFaction());
-	 	lairObject->setPvpStatusBitmask(CreatureFlag::ATTACKABLE);
+	 	lairObject->setPvpStatusBitmask(ObjectFlag::ATTACKABLE);
 	 	lairObject->setOptionsBitmask(0, false);
 	 	lairObject->setMaxCondition(difficultyLevel * (900 + System::random(200)));
 	 	lairObject->setConditionDamage(0, false);
@@ -234,6 +237,8 @@ void DestroyMissionObjectiveImplementation::spawnLair() {
 	 	lairObject->registerObserver(ObserverEventType::DAMAGERECEIVED, lairObserver);
 	 	lairObject->registerObserver(ObserverEventType::AIMESSAGE, lairObserver);
 	 	lairObject->registerObserver(ObserverEventType::OBJECTREMOVEDFROMZONE, lairObserver);
+		lairObject->registerObserver(ObserverEventType::NOPLAYERSINRANGE, lairObserver);
+		lairObject->registerObserver(ObserverEventType::CREATUREDESPAWNED, lairObserver);
 
 		zone->transferObject(lairObject, -1, true);
 
@@ -244,6 +249,10 @@ void DestroyMissionObjectiveImplementation::spawnLair() {
 		Locker llocker(lairObject);
 
 		zone->transferObject(lairObject, -1, true);
+	}
+
+	if (lairObject != nullptr) {
+		lairSpawnTime.updateToCurrentTime();
 	}
 }
 
@@ -279,6 +288,10 @@ void DestroyMissionObjectiveImplementation::abort() {
 	}
 }
 
+void DestroyMissionObjectiveImplementation::addMissionStats(TransactionLog& trx) {
+	trx.addState("missionTimeLairDestroyed", lairSpawnTime.miliDifference() / 1000);
+}
+
 void DestroyMissionObjectiveImplementation::complete() {
 
 	MissionObjectiveImplementation::complete();
@@ -293,24 +306,4 @@ int DestroyMissionObjectiveImplementation::notifyObserverEvent(MissionObserver* 
 	}
 
 	return 0;
-}
-
-Vector3 DestroyMissionObjectiveImplementation::getEndPosition() {
-	ManagedReference<MissionObject* > mission = this->mission.get();
-
-	Vector3 missionEndPoint;
-
-	if(mission == nullptr)
-		return missionEndPoint;
-
-	missionEndPoint.setX(mission->getStartPositionX());
-	missionEndPoint.setY(mission->getStartPositionY());
-
-	Zone* zone = getPlayerOwner()->getZone();
-
-	if (zone != nullptr) {
-		missionEndPoint.setZ(zone->getHeight(missionEndPoint.getX(), missionEndPoint.getY()));
-	}
-
-	return missionEndPoint;
 }

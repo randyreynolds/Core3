@@ -11,96 +11,109 @@
 
 class PetFollowCommand : public QueueCommand {
 public:
-	PetFollowCommand(const String& name, ZoneProcessServer* server)
-		: QueueCommand(name, server) {
+	PetFollowCommand(const String& name, ZoneProcessServer* server) : QueueCommand(name, server) {
 	}
-
 
 	int doQueueCommand(CreatureObject* creature, const uint64& target, const UnicodeString& arguments) const {
 		ManagedReference<PetControlDevice*> controlDevice = creature->getControlDevice().get().castTo<PetControlDevice*>();
 
-		if (controlDevice == nullptr)
+		if (controlDevice == nullptr) {
 			return GENERALERROR;
+		}
 
 		ManagedReference<AiAgent*> pet = cast<AiAgent*>(creature);
 
-		if (pet == nullptr)
+		if (pet == nullptr) {
 			return GENERALERROR;
+		}
 
-		if (pet->hasRidingCreature())
+		if (pet->hasRidingCreature()) {
 			return GENERALERROR;
+		}
 
-		if (pet->getPosture() != CreaturePosture::UPRIGHT && pet->getPosture() != CreaturePosture::KNOCKEDDOWN)
+		if (pet->getPosture() != CreaturePosture::UPRIGHT && pet->getPosture() != CreaturePosture::KNOCKEDDOWN) {
 			pet->setPosture(CreaturePosture::UPRIGHT);
+		}
 
-		ManagedReference<SceneObject*> targetObject = server->getZoneServer()->getObject(target, true);
-		if (targetObject == nullptr || !targetObject->isCreatureObject() ) { // pets should be able to follow other mobiles as a command. i found multiple references to this. -- washu
-			pet->showFlyText("npc_reaction/flytext","confused", 204, 0, 0);  // "?!!?!?!"
+		ZoneServer* zoneServer = server->getZoneServer();
+
+		if (zoneServer == nullptr) {
+			return GENERALERROR;
+		}
+
+		ManagedReference<SceneObject*> targetObject = zoneServer->getObject(target, true);
+
+		if (targetObject == nullptr || !targetObject->isCreatureObject()) {  // pets should be able to follow other mobiles as a command. i found multiple references to this. -- washu
+			pet->showFlyText("npc_reaction/flytext", "confused", 204, 0, 0); // "?!!?!?!"
 			return GENERALERROR;
 		}
 
 		StringTokenizer tokenizer(arguments.toString());
 
-		if (!tokenizer.hasMoreTokens())
+		if (!tokenizer.hasMoreTokens()) {
 			return GENERALERROR;
+		}
 
 		uint64 playerID = tokenizer.getLongToken();
 
-		ManagedReference<CreatureObject*> player = server->getZoneServer()->getObject(playerID, true).castTo<CreatureObject*>();
+		ManagedReference<CreatureObject*> player = zoneServer->getObject(playerID, true).castTo<CreatureObject*>();
 
 		if (player == nullptr)
 			return GENERALERROR;
 
 		CreatureObject* targetCreature = cast<CreatureObject*>(targetObject.get());
 
-		if (targetCreature == nullptr)
+		if (targetCreature == nullptr) {
+			pet->showFlyText("npc_reaction/flytext", "confused", 204, 0, 0); // "?!!?!?!"
 			return GENERALERROR;
-
-		if (targetCreature != player && targetCreature->isAttackableBy(creature) && !CollisionManager::checkLineOfSight(player, targetObject)) {
-			pet->showFlyText("npc_reaction/flytext","confused", 204, 0, 0);  // "?!!?!?!"
-			return INVALIDTARGET;
 		}
 
-		Reference<CellObject*> targetCell = targetObject->getParent().get().castTo<CellObject*>();
-
-		if (targetCell != nullptr) {
-			auto perms = targetCell->getContainerPermissions();
-
-			if (!perms->hasInheritPermissionsFromParent()) {
-				if (!targetCell->checkContainerPermission(player, ContainerPermissions::WALKIN)) {
-					pet->showFlyText("npc_reaction/flytext","confused", 204, 0, 0);  // "?!!?!?!"
-					return INVALIDTARGET;
-				}
-			}
-		}
+		// Bomb Droids should be able to follow attackable targets
+		bool bombDroid = false;
 
 		// Check if droid has power
-		if( controlDevice->getPetType() == PetManager::DROIDPET ){
+		if (controlDevice->getPetType() == PetManager::DROIDPET) {
 			ManagedReference<DroidObject*> droidPet = cast<DroidObject*>(pet.get());
-			if( droidPet == nullptr )
-				return GENERALERROR;
 
-			if( !droidPet->hasPower() ){
-				pet->showFlyText("npc_reaction/flytext","low_power", 204, 0, 0);  // "*Low Power*"
+			if (droidPet == nullptr) {
 				return GENERALERROR;
 			}
-		}
-		// attempt peace if the pet is in combat
-		if (pet->isInCombat())
-			CombatManager::instance()->attemptPeace(pet);
 
-		pet->setFollowObject(targetObject);
-		pet->storeFollowObject();
+			if (!droidPet->hasPower()) {
+				pet->showFlyText("npc_reaction/flytext", "low_power", 204, 0, 0); // "*Low Power*"
+				return GENERALERROR;
+			}
+
+			if (droidPet->isBombDroid()) {
+				bombDroid = true;
+			}
+		}
+
+		if (targetCreature != player && ((!bombDroid && targetCreature->isAttackableBy(pet)) || targetCreature->isDead() || !CollisionManager::checkLineOfSight(player, targetCreature) || !playerEntryCheck(player, targetCreature))) {
+			pet->showFlyText("npc_reaction/flytext", "confused", 204, 0, 0); // "?!!?!?!"
+			targetCreature = player;
+		}
+
+		// attempt peace if the pet is in combat
+		if (pet->isInCombat()) {
+			CombatManager::instance()->attemptPeace(pet);
+		}
 
 		Locker clocker(controlDevice, creature);
-		controlDevice->setLastCommand(PetManager::FOLLOW);
+		controlDevice->setLastCommandTarget(targetCreature);
+		clocker.release();
 
-		pet->activateInterrupt(pet->getLinkedCreature().get(), ObserverEventType::STARTCOMBAT);
+		pet->setFollowObject(targetCreature);
+		pet->storeFollowObject();
+
+		if (pet->isResting()) {
+			pet->setMovementState(AiAgent::FOLLOWING);
+		}
+
+		pet->notifyObservers(ObserverEventType::STARTCOMBAT, pet->getLinkedCreature().get());
 
 		return SUCCESS;
 	}
-
 };
-
 
 #endif /* PETFOLLOWCOMMAND_H_ */

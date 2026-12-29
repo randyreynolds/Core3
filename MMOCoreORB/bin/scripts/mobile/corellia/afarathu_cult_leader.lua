@@ -2,6 +2,7 @@ afarathu_cult_leader = Creature:new {
 	objectName = "@mob/creature_names:afarathu_cult_leader",
 	randomNameType = NAME_GENERIC,
 	randomNameTag = true,
+	mobType = MOB_NPC,
 	socialGroup = "afarathu",
 	faction = "afarathu",
 	level = 18,
@@ -27,31 +28,26 @@ afarathu_cult_leader = Creature:new {
 	optionsBitmask = AIENABLED,
 	diet = HERBIVORE,
 
-	templates = {"object/mobile/dressed_selonian_m_01.iff",
-		"object/mobile/dressed_selonian_m_02.iff",
-		"object/mobile/dressed_selonian_m_03.iff",
-		"object/mobile/dressed_selonian_m_04.iff",
-		"object/mobile/dressed_selonian_m_05.iff",
-		"object/mobile/dressed_selonian_m_06.iff",
-		"object/mobile/dressed_selonian_m_07.iff",
-		"object/mobile/dressed_selonian_m_08.iff",
-		"object/mobile/dressed_selonian_m_09.iff",
-		"object/mobile/dressed_selonian_m_10.iff",
-		"object/mobile/dressed_selonian_m_11.iff",
-		"object/mobile/dressed_selonian_m_12.iff"},
+	templates = {"selonian_male"},
 	lootGroups = {
 		{
 			groups = {
-				{group = "junk", chance = 7000000},
-				{group = "loot_kit_parts", chance = 2000000},
-				{group = "tailor_components", chance = 1000000}
+				{group = "afarathu_tier_1", chance = 10000000}
 			}
 		}
 	},
-	weapons = {"pirate_weapons_light"},
+
+	-- Primary and secondary weapon should be different types (rifle/carbine, carbine/pistol, rifle/unarmed, etc)
+	-- Unarmed should be put on secondary unless the mobile doesn't use weapons, in which case "unarmed" should be put primary and "none" as secondary
+	primaryWeapon = "pirate_carbine",
+	secondaryWeapon = "pirate_sword",
 	conversationTemplate = "",
 	reactionStf = "@npc_reaction/slang",
-	attacks = merge(brawlermaster,marksmanmaster)
+
+	-- primaryAttacks and secondaryAttacks should be separate skill groups specific to the weapon type listed in primaryWeapon and secondaryWeapon
+	-- Use merge() to merge groups in creatureskills.lua together. If a weapon is set to "none", set the attacks variable to empty brackets
+	primaryAttacks = marksmanmaster,
+	secondaryAttacks = brawlermaster
 }
 
 CreatureTemplates:addCreatureTemplate(afarathu_cult_leader, "afarathu_cult_leader")

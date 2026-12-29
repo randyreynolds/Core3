@@ -2,6 +2,7 @@ enhanced_kliknik = Creature:new {
 	objectName = "@mob/creature_names:geonosian_kliknik_force_strong",
 	socialGroup = "geonosian_creature",
 	faction = "",
+	mobType = MOB_CARNIVORE,
 	level = 109,
 	chanceHit = 2.2,
 	damageMin = 675,
@@ -28,19 +29,24 @@ enhanced_kliknik = Creature:new {
 	templates = {"object/mobile/kliknik.iff"},
 	scale = 1.4,
 	lootGroups = {
-	 {
-	        groups = {
+		{
+			groups = {
 				{group = "geo_kliknik", chance = 10000000}
 			},
 			lootChance = 3180000
 		}
 	},
-	weapons = {"creature_spit_heavy_flame"},
+
+	-- Primary and secondary weapon should be different types (rifle/carbine, carbine/pistol, rifle/unarmed, etc)
+	-- Unarmed should be put on secondary unless the mobile doesn't use weapons, in which case "unarmed" should be put primary and "none" as secondary
+	primaryWeapon = "object/weapon/ranged/creature/creature_spit_heavy_flame.iff",
+	secondaryWeapon = "unarmed",
 	conversationTemplate = "",
-	attacks = {
-		{"stunattack",""},
-		{"creatureareaattack",""}
-	}
+
+	-- primaryAttacks and secondaryAttacks should be separate skill groups specific to the weapon type listed in primaryWeapon and secondaryWeapon
+	-- Use merge() to merge groups in creatureskills.lua together. If a weapon is set to "none", set the attacks variable to empty brackets
+	primaryAttacks = { {"stunattack",""}, {"creatureareaattack",""} },
+	secondaryAttacks = { {"stunattack",""}, {"creatureareaattack",""} }
 }
 
 CreatureTemplates:addCreatureTemplate(enhanced_kliknik, "enhanced_kliknik")

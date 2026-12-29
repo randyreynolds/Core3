@@ -38,6 +38,8 @@ public:
 	 */
 	void awardFactionStanding(CreatureObject* player, const String& factionName, int level);
 
+	void awardSpaceFactionPoints(CreatureObject* player,  uint32 typeHash, const String& factionName, uint32 shipLevel, int totalShipmates, int imperialReward, int rebelReward);
+
 	void awardPvpFactionPoints(TangibleObject* killer, CreatureObject* destructedObject);
 
 	/**
@@ -68,9 +70,12 @@ public:
 	bool isEnemy(const String& faction1, const String& faction2);
 	bool isAlly(const String& faction1, const String& faction2);
 
+	String getSpaceFactionBySquadron(int spaceSquadron, int tier);
+	uint32 getSpaceFactionHashBySquadron(int spaceSquadron, int tier);
+
 protected:
 	void loadFactionRanks();
-	void loadLuaConfig();
+	void loadLuaConfig(String file);
 };
 
 #endif /* FACTIONMANAGER_H_ */

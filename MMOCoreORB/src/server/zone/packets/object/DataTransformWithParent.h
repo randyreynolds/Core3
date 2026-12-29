@@ -5,326 +5,534 @@
 #ifndef DATATRANSFORMWITHPARENT_H_
 #define DATATRANSFORMWITHPARENT_H_
 
-#include "server/zone/objects/scene/WorldCoordinates.h"
-#include "ObjectControllerMessage.h"
-#include "server/zone/ZoneServer.h"
-#include "server/zone/objects/creature/CreatureObject.h"
-#include "server/zone/objects/building/BuildingObject.h"
-#include "server/zone/managers/objectcontroller/ObjectController.h"
-#include "ObjectControllerMessageCallback.h"
-#include "server/zone/managers/player/PlayerManager.h"
-#include "server/zone/objects/player/PlayerObject.h"
-#include "server/zone/objects/cell/CellObject.h"
 #include "server/zone/Zone.h"
+#include "server/zone/SpaceZone.h"
+
+#include "server/zone/objects/creature/CreatureObject.h"
+#include "server/zone/objects/player/PlayerObject.h"
+#include "server/zone/objects/building/BuildingObject.h"
+#include "server/zone/objects/ship/PobShipObject.h"
+#include "server/zone/packets/object/ObjectControllerMessageCallback.h"
+#include "server/zone/packets/scene/LightUpdateTransformWithParentMessage.h"
+#include "server/zone/packets/scene/UpdateTransformWithParentMessage.h"
+#include "server/zone/packets/object/transform/Transform.h"
+#include "server/zone/managers/player/PlayerManager.h"
+#include "server/zone/objects/cell/CellObject.h"
 #include "server/zone/managers/collision/CollisionManager.h"
+#include "server/zone/managers/collision/IntersectionResults.h"
+#include "server/zone/managers/objectcontroller/ObjectController.h"
 
 class DataTransformWithParent : public ObjectControllerMessage {
 public:
-	DataTransformWithParent(SceneObject* creo)
-		: ObjectControllerMessage(creo->getObjectID(), 0x1B, 0xF1) {
+	DataTransformWithParent(SceneObject* sceneO) : ObjectControllerMessage(sceneO->getObjectID(), 0x1B, 0xF1) {
+		insertInt(sceneO->getMovementCounter());
 
-		insertInt(creo->getMovementCounter());
+		insertLong(sceneO->getParentID());
 
-		insertLong(creo->getParentID());
+		insertFloat(sceneO->getDirectionX());
+		insertFloat(sceneO->getDirectionY());
+		insertFloat(sceneO->getDirectionZ());
+		insertFloat(sceneO->getDirectionW());
 
-		insertFloat(creo->getDirectionX());
-		insertFloat(creo->getDirectionY());
-		insertFloat(creo->getDirectionZ());
-		insertFloat(creo->getDirectionW());
+		insertFloat(sceneO->getPositionX());
+		insertFloat(sceneO->getPositionZ());
+		insertFloat(sceneO->getPositionY());
 
-		insertFloat(creo->getPositionX());
-		insertFloat(creo->getPositionZ());
-		insertFloat(creo->getPositionY());
+		float speed = 0.f;
 
-		insertInt(0);
+		if (sceneO->isCreatureObject()) {
+			auto creatureObject = sceneO->asCreatureObject();
+
+			if (creatureObject != nullptr) {
+				speed = creatureObject->getCurrentSpeed();
+			}
+		}
+
+		insertFloat(speed);
 	}
-
 };
-
 class DataTransformWithParentCallback : public MessageCallback {
-	uint32 movementStamp;
-	uint32 movementCounter;
-	uint64 parent;
-
-	float directionX, directionY, directionZ, directionW;
-	float positionX, positionZ, positionY;
-	float parsedSpeed;
-
 	ObjectControllerMessageCallback* objectControllerMain;
-public:
-	DataTransformWithParentCallback(ObjectControllerMessageCallback* objectControllerCallback) :
-		MessageCallback(objectControllerCallback->getClient(), objectControllerCallback->getServer()) {
-		movementStamp = 0;
-		movementCounter = 0;
-		parent = 0;
-		directionX = 0;
-		directionY = 0;
-		directionZ = 0;
-		directionW = 0;
-		positionX = 0;
-		positionZ = 0;
-		positionY = 0;
-		parsedSpeed = 0;
 
+	ValidatedPosition playerPosition;
+	ValidatedPosition* validPosition = nullptr;
+
+	Transform transform;
+
+	long deltaTime;
+
+public:
+	DataTransformWithParentCallback(ObjectControllerMessageCallback* objectControllerCallback) : MessageCallback(objectControllerCallback->getClient(), objectControllerCallback->getServer()) {
 		objectControllerMain = objectControllerCallback;
+
+		deltaTime = 0;
 
 		ManagedReference<CreatureObject*> player = client->getPlayer();
 
 		if (player != nullptr) {
 			Zone* zone = player->getZone();
 
-			if (zone != nullptr) {
-				String zoneName = zone->getZoneName();
+			if (zone == nullptr)
+				return;
 
-				setCustomTaskQueue(zoneName);
-			}
+			const String& zoneName = zone->getZoneName();
+			setCustomTaskQueue(zoneName);
 		}
 	}
 
 	void parse(Message* message) {
-		movementStamp = message->parseInt();
-		movementCounter = message->parseInt();
+		transform.parseDataTransformWithParent(message);
 
-		parent = message->parseLong();
-
-		directionX = message->parseFloat();
-		directionY = message->parseFloat();
-		directionZ = message->parseFloat();
-		directionW = message->parseFloat();
-
-		positionX = message->parseFloat();
-		positionZ = message->parseFloat();
-		positionY = message->parseFloat();
-
-		parsedSpeed = message->parseFloat();
-
-		debug("datatransform with parent parsed");
+		debug() << "DataTransformWithParent parsed.";
 	}
 
-	void bounceBack(CreatureObject* object, ValidatedPosition& pos) {
-		Vector3 teleportPoint = pos.getPosition();
-		uint64 teleportParentID = pos.getParent();
+	void updateError(CreatureObject* creO, const String& message, bool bounceBack = false) const {
+		if (!message.isEmpty() && message.beginsWith("@")) {
+			creO->sendSystemMessage(message);
+		}
 
-		object->teleport(teleportPoint.getX(), teleportPoint.getZ(), teleportPoint.getY(), teleportParentID);
+		if (bounceBack) {
+			if (creO->getCurrentSpeed() != 0.f) {
+				creO->setCurrentSpeed(0.f);
+				creO->updateLocomotion();
+			}
+
+			const Vector3& position = validPosition->getPosition();
+			const uint64& parentID = validPosition->getParent();
+
+			creO->teleport(position.getX(), position.getZ(), position.getY(), parentID);
+
+#ifdef TRANSFORM_DEBUG
+			creO->info(true) << "DTWP -- Player position set by teleport in bounceBack - Position: " << position.toString();
+#endif // TRANSFORM_DEBUG
+		}
+
+#ifdef TRANSFORM_DEBUG
+		StringBuffer errorBuffer;
+		errorBuffer << "DTWP ---- " << (bounceBack ? "error: " : (message.beginsWith("!") ? "warning: " : "info: ")) << message;
+		transform.sendDebug(creO, errorBuffer.toString(), (validPosition != nullptr ? validPosition->getPosition() : Vector3(0,0,0)), deltaTime);
+#endif // TRANSFORM_DEBUG
 	}
 
 	void run() {
-		Reference<CreatureObject*> object = client->getPlayer().get();
+		ManagedReference<CreatureObject*> creO = client->getPlayer();
 
-		if (object == nullptr)
+		if (creO == nullptr) {
 			return;
+		}
 
-		int posture = object->getPosture();
+		auto zone = creO->getZone();
 
-		//TODO: This should be derived from the locomotion table
-		if (!object->hasDizzyEvent() && (posture == CreaturePosture::UPRIGHT || posture == CreaturePosture::PRONE || posture == CreaturePosture::CROUCHED
-				|| posture == CreaturePosture::DRIVINGVEHICLE || posture == CreaturePosture::RIDINGCREATURE || posture == CreaturePosture::SKILLANIMATING) ) {
+		if (zone == nullptr) {
+			return updateError(creO, "!zone");
+		}
 
-			updatePosition(object);
+		bool spaceZone = zone->isSpaceZone();
+		uint32 timeStamp = transform.getTimeStamp();
+
+#ifdef TRANSFORM_DEBUG
+		std::cout << "\n\n";
+		creO->info(true) << "DTWP ---- Transform Start - Transform Timestamp: " << timeStamp;
+#endif // TRANSFORM_DEBUG
+
+		auto ghost = creO->getPlayerObject();
+
+		if (ghost == nullptr) {
+			return updateError(creO, "!ghost");
+		}
+
+		validPosition = ghost->getLastValidatedPosition();
+
+		if (validPosition == nullptr) {
+			// Cannot bounch back here, validPosition is null
+			return updateError(creO, "!validPosition", false);
+		}
+
+		if (ghost->isTeleporting()) {
+			return updateError(creO, "!teleporting");
+		}
+
+		deltaTime = transform.getTimeStamp() - ghost->getClientLastMovementStamp();
+
+		if (deltaTime < -Transform::SYNC_DELTA) {
+			return updateError(creO, "syncDelta", true);
+		}
+
+		uint64 parentID = transform.getParentID();
+
+		// Ensures datatransform is ran with the parent is changing, regardless of deltaTime
+		if (deltaTime < Transform::MIN_DELTA && parentID > 0 && parentID != creO->getParentID()) {
+			return updateError(creO, "deltaTime");
+		}
+
+		auto zoneServer = server->getZoneServer();
+
+		if (zoneServer == nullptr) {
+			return updateError(creO, "!zoneServer");
+		}
+
+		ManagedReference<SceneObject*> parent = zoneServer->getObject(parentID, true);
+
+		if (parent == nullptr || !transform.isValidParentType(parent) || parent->getZone() == nullptr) {
+			return updateError(creO, "!parent");
+		}
+
+		if (ghost->isForcedTransform()) {
+			playerPosition = *validPosition;
 		} else {
-			object->setCurrentSpeed(0);
+			playerPosition.update(creO);
+		}
 
-			object->updateLocomotion();
+		try {
+			if (playerPosition.getParent() != transform.getParentID() || (!spaceZone && transform.get2dSquaredDistance(playerPosition.getPosition()) > Transform::UPDATE_THRESHOLD) ||
+				(spaceZone && transform.get3dSquaredDistance(playerPosition.getPosition()) > Transform::UPDATE_THRESHOLD)) {
 
-			ValidatedPosition pos;
-			pos.update(object);
-
-			Vector3 currentPos = pos.getPosition();
-			Vector3 newPos(positionX, positionY, positionZ);
-
-			object->setDirection(directionW, directionX, directionY, directionZ);
-
-			if (currentPos.squaredDistanceTo(newPos) > 0.01) {
-				bounceBack(object, pos);
+				updatePosition(creO, parent);
 			} else {
-				ManagedReference<SceneObject*> currentParent = object->getParent().get();
-				bool light = objectControllerMain->getPriority() != 0x23;
-
-				if (currentParent != nullptr)
-					object->updateZoneWithParent(currentParent, light);
-				else
-					object->updateZone(light);
+				updateStatic(creO, parent);
 			}
+#ifdef TRANSFORM_DEBUG
+		} catch (Exception& e) {
+			error() << e.what();
+			e.printStackTrace();
+		}
+#else
+		} catch (...) {
+		}
+#endif // TRANSFORM_DEBUG
+
+		if (ghost->isForcedTransform()) {
+			ghost->setForcedTransform(false);
 		}
 	}
 
-	void updatePosition(CreatureObject* object) {
-		PlayerObject* ghost = object->getPlayerObject();
-
-		if (ghost == nullptr)
-			return;
-
-		if (std::isnan(positionX) || std::isnan(positionY) || std::isnan(positionZ))
-			return;
-
-		if (std::isinf(positionX) || std::isinf(positionY) || std::isinf(positionZ))
-			return;
-
-		if (ghost->isTeleporting())
-			return;
-
-		/*if (!object->isInQuadTree())
-			return;*/
-
-		if (positionX > 1024.0f || positionX < -1024.0f || positionY > 1024.0f || positionY < -1024.0f) {
-			StringBuffer msg;
-			msg << "position out of bounds cell:[" << parent << "] " << positionX << " " << positionY;
-			object->error(msg.toString());
-
-			return;
+	void updatePosition(CreatureObject* creO, SceneObject* parent) {
+		if (!transform.isPositionValid()) {
+			return updateError(creO, "!isPositionValid", true);
 		}
 
-		if (object->getZone() == nullptr)
-			return;
+		auto zoneServer = creO->getZoneServer();
 
-		if (object->isRidingMount()) {
-			ZoneServer* zoneServer = server->getZoneServer();
+		if (zoneServer == nullptr) {
+			return updateError(creO, "!zoneServer");
+		}
+
+		if (creO->isRidingMount()) {
 			ObjectController* objectController = zoneServer->getObjectController();
-			objectController->activateCommand(object, STRING_HASHCODE("dismount"), 0, 0, "");
-			object->sendSystemMessage("@base_player:no_entry_while_mounted"); // "You cannot enter a structure while on your mount."
-			return; // don't allow a dismount and parent update in the same frame, this looks better than bouncing their position
+
+			if (objectController == nullptr) {
+				return updateError(creO, "!objectController");
+			}
+
+			objectController->activateCommand(creO, STRING_HASHCODE("dismount"), 0, 0, "");
+
+			return updateError(creO, "@base_player:no_entry_while_mounted", true);
 		}
 
-		uint32 objectMovementCounter = object->getMovementCounter();
+		auto zone = creO->getZone();
 
-		/*if (objectMovementCounter > movementCounter) { // we already parsed a more updated movement counter
-			StringBuffer msg;
-			msg << "trying to parse movement update: 0x" << hex << movementCounter << " but we already parsed 0x" << hex << objectMovementCounter;
-			object->info(msg.toString(), true);
-			return;
-		}*/
+		if (zone == nullptr) {
+			return updateError(creO, "!zoneNull");
+		}
 
-		Reference<CellObject*> newParent = server->getZoneServer()->getObject(parent, true).castTo<CellObject*>();
+		bool spaceZone = zone->isSpaceZone();
 
-		if (newParent == nullptr)
-			return;
+		auto ghost = creO->getPlayerObject();
 
-		Reference<SceneObject*> parentSceneObject = newParent->getParent().get();
+		if (ghost == nullptr) {
+			return updateError(creO, "!ghost");
+		}
 
-		if (parentSceneObject == nullptr)
-			return;
+		if (!ghost->isForcedTransform()) {
+			if (!transform.isPostureValid(creO->getPosture())) {
+				return updateError(creO, "!posture", true);
+			}
 
-		BuildingObject* building = parentSceneObject->asBuildingObject();
+			if (deltaTime < Transform::MID_DELTA && !transform.isInertiaUpdate(creO->getPosition(), creO->getDirection(), creO->getCurrentSpeed())) {
+				return updateError(creO, "inertia");
+			}
 
-		if (building == nullptr)
-			return;
-
-		Reference<SceneObject*> par = object->getParent().get();
-
-		if (par != nullptr && par->isShipObject())
-			return;
-
-		ManagedReference<PlayerManager*> playerManager = server->getPlayerManager();
-
-		if (playerManager == nullptr)
-			return;
-
-		ValidatedPosition pos;
-		pos.update(object);
-
-		if (!ghost->hasGodMode()) {
-			SceneObject* inventory = object->getSlottedObject("inventory");
-
-			if (inventory != nullptr && inventory->getCountableObjectsRecursive() > inventory->getContainerVolumeLimit() + 1) {
-				object->sendSystemMessage("Inventory Overloaded - Cannot Move");
-				bounceBack(object, pos);
-				return;
-			} else if (object->isFrozen() || !building->isAllowedEntry(object)) {
-				bounceBack(object, pos);
-				return;
+			if (!creO->isMovementAllowed()) {
+				return updateError(creO, "animationLock", true);
 			}
 		}
 
-		if ( par != newParent) {
-			CellObject* currentCell = par.castTo<CellObject*>();
-			const PortalLayout *layout = building->getObjectTemplate()->getPortalLayout();
-			if (layout == nullptr)
-				return;
+		bool privilegedPlayer = ghost->isPrivileged();
 
-			const CellProperty *cellProperty = layout->getCellProperty(newParent->getCellNumber());
-			if (!cellProperty->hasConnectedCell(currentCell != nullptr ? currentCell->getCellNumber() : 0)) {
-				String zoneName = object->getZone()->getZoneName();
+		if (!privilegedPlayer) {
+			if (creO->isFrozen()) {
+				creO->sendSystemMessage("You are frozen and cannot move.");
+				return updateError(creO, "isFrozen", true);
+			}
 
-				object->error() << object->getObjectID() << " Attempted to change parents to a cell not connected to the previous parent: "
-					<< "X: " << positionX << " Y: " << positionY << " Z: " << positionZ << " zone:" << zoneName << " parentID: " << parent;
-//				for (int i : cellProperty->getConnectedCells()) {
-//					buf << "ConnectedCell: " << i << endl;
-//				}
+			SceneObject* inventory = creO->getSlottedObject("inventory");
 
-				bounceBack(object, pos);
-				return;
+			if (inventory == nullptr) {
+				return updateError(creO, "!inventory");
+			}
+
+			if (inventory->getCountableObjectsRecursive() > inventory->getContainerVolumeLimit() + 1) {
+				creO->sendSystemMessage("@ui_inv:inventory_full");
+				return updateError(creO, "@system_msg:move_fail_inventory_overloaded", true);
 			}
 		}
 
-		CellObject* cell = newParent;
+		ManagedReference<PlayerManager*> playerManager = zoneServer->getPlayerManager();
 
-		UniqueReference<Vector<float>*> collisionPoints(CollisionManager::getCellFloorCollision(positionX, positionY, cell));
-
-		if (collisionPoints == nullptr) {
-			bounceBack(object, pos);
-			return;
+		if (playerManager == nullptr) {
+			return updateError(creO, "!playerManager");
 		}
 
-		float minErr = 16384;
+		CellObject* newCell = nullptr;
+		bool newParentIsCell = false;
 
-		for (int i = 0; i < collisionPoints->size(); ++i) {
-			float val = collisionPoints->get(i);
+		if (parent->isCellObject()) {
+			newCell = cast<CellObject*>(parent);
 
-			float err = fabs(val - positionZ);
+			if (newCell == nullptr) {
+				return updateError(creO, "!newCell");
+			}
 
-			//printf("collision error %f\n value %f", err, val);
+			newParentIsCell = true;
+		}
 
-			if (err < minErr) {
-				minErr = err;
+		SceneObject* oldParent = creO->getParent().get();
+
+		if (oldParent != parent) {
+			SceneObject* newRootParent = parent->getParent().get();
+
+			if (newRootParent == nullptr) {
+				return updateError(creO, "!newRootParent1");
+			}
+
+			// Checks for building and building entry
+			if (newRootParent->isBuildingObject()) {
+				auto building = newRootParent->asBuildingObject();
+
+				if (building == nullptr) {
+					return updateError(creO, "!building");
+				}
+
+				if (!privilegedPlayer && !building->isAllowedEntry(creO)) {
+					return updateError(creO, "!isAllowedEntry", true);
+				}
+			// Checks for POB Ship
+			} else if (newRootParent->isPobShip()) {
+				auto pobShip = newRootParent->asPobShip();
+
+				if (pobShip == nullptr) {
+					return updateError(creO, "!pobShip");
+				}
+			} else {
+				return updateError(creO, "!newRootParent2");
+			}
+
+			if (oldParent != nullptr) {
+				// If the old parent is valid parent type
+				if (!transform.isValidParentType(oldParent)) {
+					return updateError(creO, "!oldParent");
+				}
+
+				if (oldParent->isCellObject()) {
+					CellObject* currentCell = cast<CellObject*>(oldParent);
+
+					if (currentCell == nullptr) {
+						return updateError(creO, "!currentCell");
+					}
+
+					const auto objectTemplate = newRootParent->getObjectTemplate();
+
+					if (objectTemplate != nullptr) {
+						const PortalLayout* layout = objectTemplate->getPortalLayout();
+
+						if (layout == nullptr) {
+							return updateError(creO, "!portalLayout");
+						}
+
+						const CellProperty* cellProperty = layout->getCellProperty(currentCell->getCellNumber());
+
+						if (newCell != nullptr) {
+							if (!cellProperty->hasConnectedCell(newCell->getCellNumber())) {
+								return updateError(creO, "!hasConnectedCell", true);
+							}
+
+							UniqueReference<Vector<float>*> collisionPoints(CollisionManager::getCellFloorCollision(transform.getPositionX(), transform.getPositionY(), newCell));
+
+							if (collisionPoints == nullptr) {
+								return updateError(creO, "!collisionPoints");
+							}
+
+							float error = 16384.f;
+
+							for (int i = 0; i < collisionPoints->size(); ++i) {
+								float value = fabs(collisionPoints->get(i) - transform.getPositionZ());
+
+								if (error > value) {
+									error = value;
+								}
+							}
+
+							if (error > 0.25f) {
+								return updateError(creO, "!collisionPoint", true);
+							}
+						}
+					}
+				}
+			} else {
+				const float covDist = newRootParent->getOutOfRangeDistance();
+				const float sqrCovDist = covDist * covDist;
+
+				// Use the object out of range distance
+				if (spaceZone) {
+					if (transform.get3dSquaredDistance(newRootParent->getPosition()) > sqrCovDist) {
+						CloseObjectsVector* closeObjects = creO->getCloseObjects();
+
+						if (!closeObjects->contains(newRootParent)) {
+							return updateError(creO, "!newRootInCov", true);
+						}
+					}
+				} else {
+					if (transform.get2dSquaredDistance(newRootParent->getPosition()) > sqrCovDist) {
+						CloseObjectsVector* closeObjects = creO->getCloseObjects();
+
+						if (!closeObjects->contains(newRootParent)) {
+							return updateError(creO, "!newRootInCov", true);
+						}
+					}
+				}
 			}
 		}
 
-		if (minErr > 0.25) {
-			bounceBack(object, pos);
+		const ContainerPermissions* perms = parent->getContainerPermissions();
 
-			return;
+		if (perms == nullptr) {
+			return updateError(creO, "!containerPermissions");
 		}
 
-		auto perms = newParent->getContainerPermissions();
-
-		if (!perms->hasInheritPermissionsFromParent()) {
-			if (!newParent->checkContainerPermission(object, ContainerPermissions::WALKIN)) {
-				bounceBack(object, pos);
-
-				return;
-			}
+		if (newParentIsCell && !perms->hasInheritPermissionsFromParent() && !parent->checkContainerPermission(creO, ContainerPermissions::WALKIN)) {
+			return updateError(creO, "!checkContainerPermission", true);
 		}
 
-		WorldCoordinates coords(Vector3(positionX, positionY, positionZ), cell);
-		float distance = coords.getWorldPosition().squaredDistanceTo(object->getWorldPosition());
-		if (distance > 21 * 21) {
-			object->info("bouncing back with distance: " + String::valueOf(distance));
-			bounceBack(object, pos);
+		// Final Checks for Speed
+		int movementValidation = playerManager->checkSpeedHackTests(creO, ghost, validPosition, transform.getPosition(), transform.getTimeStamp(), transform.getPositionZ(), parent);
 
-			return;
+		if (movementValidation == Transform::INVALID_POSITION) {
+			return updateError(creO, "!DTWP_checkSpeedHackTests_POS", true);
 		}
 
-		if (playerManager->checkSpeedHackFirstTest(object, parsedSpeed, pos, 1.1f) != 0)
-			return;
+		Vector3 position = transform.predictPosition(creO->getPosition(), creO->getDirection(), deltaTime);
 
-		if (playerManager->checkSpeedHackSecondTest(object, positionX, positionZ, positionY, movementStamp, newParent) != 0)
-			return;
+		// Update Speed and locomotion
+		creO->setCurrentSpeed(transform.getSpeed());
+		creO->updateLocomotion();
 
-		object->setMovementCounter(movementCounter);
-		object->setDirection(directionW, directionX, directionY, directionZ);
-		object->setPosition(positionX, positionZ, positionY);
-		ghost->setClientLastMovementStamp(movementStamp);
+		bool lightUpdate = objectControllerMain->getPriority() != 0x23;
 
-		object->setCurrentSpeed(parsedSpeed);
-		object->updateLocomotion();
+		// Set the players new position in the cell
+		creO->setPosition(transform.getPositionX(), transform.getPositionZ(), transform.getPositionY());
 
-		if (objectControllerMain->getPriority() == 0x23)
-			object->updateZoneWithParent(newParent, false);
-		else
-			object->updateZoneWithParent(newParent, true);
+		// Update the players parent
+		creO->updateZoneWithParent(parent, lightUpdate, false);
+
+		// Update the players direction
+		creO->setDirection(transform.getDirection());
+
+		// Update the validated position
+		if (movementValidation == Transform::FULL_VALIDATED) {
+#ifdef TRANSFORM_DEBUG
+			creO->info(true) << "DTWP --- Transform::FULL_VALIDATED -- Setting New Validated Position: " << transform.getPosition().toString();
+#endif // TRANSFORM_DEBUG
+
+			validPosition->setPosition(transform.getPositionX(), transform.getPositionZ(), transform.getPositionY());
+			validPosition->setParent(transform.getParentID());
+
+			ghost->updateServerLastMovementStamp();
+		}
+
+		// Broadcast the position move
+		broadcastTransform(creO, parent, position, lightUpdate);
+
+#ifdef TRANSFORM_DEBUG
+		StringBuffer finalMsg;
+		finalMsg << "DTWP ---- Transform Complete -- " << (transform.getPosition() != position ? "prediction" : "position");
+		transform.sendDebug(creO, finalMsg.toString(), position, deltaTime);
+#endif // TRANSFORM_DEBUG
 	}
 
+	void updateStatic(CreatureObject* creO, SceneObject* parent) {
+		bool synchronize = transform.isSynchronizeUpdate(creO->getDirection(), creO->getCurrentSpeed());
+
+		if (synchronize && deltaTime < Transform::SYNC_DELTA) {
+			return updateError(creO, "inertUpdate");
+		}
+
+		auto ghost = creO->getPlayerObject();
+
+		if (ghost == nullptr) {
+			return updateError(creO, "!ghost");
+		}
+
+		auto zoneServer = creO->getZoneServer();
+
+		if (zoneServer == nullptr) {
+			return updateError(creO, "!zoneServer");
+		}
+
+		Quaternion direction = transform.getDirection();
+
+		if (synchronize) {
+			direction.normalize();
+		}
+
+		creO->setDirection(direction);
+
+		if (creO->getCurrentSpeed() != 0.f) {
+			creO->setCurrentSpeed(0.f);
+			creO->updateLocomotion();
+		}
+
+		bool lightUpdate = objectControllerMain->getPriority() != 0x23;
+
+		broadcastTransform(creO, parent, creO->getPosition(), lightUpdate);
+
+		if (synchronize) {
+			auto data = new DataTransformWithParent(creO);
+			creO->sendMessage(data);
+		}
+
+#ifdef TRANSFORM_DEBUG
+		StringBuffer syncMsg;
+		syncMsg << "DTWP ---- updateStatic COMPLETE -- " << (synchronize ? "synchronize" : "static");
+		transform.sendDebug(creO, syncMsg.toString(), creO->getPosition(), deltaTime);
+#endif // TRANSFORM_DEBUG
+	}
+
+	void broadcastTransform(CreatureObject* creO, SceneObject* parent, const Vector3& position, bool lightUpdate) const {
+		auto ghost = creO->getPlayerObject();
+
+		if (ghost == nullptr) {
+			return updateError(creO, "!ghost");
+		}
+
+		ghost->setClientLastMovementStamp(transform.getTimeStamp());
+
+		bool sendPackets = deltaTime > Transform::SYNC_DELTA || creO->getParentID() != 0;
+
+		creO->setMovementCounter(transform.getMoveCount());
+		creO->setSyncStamp(transform.getTimeStamp());
+
+		if (!sendPackets || creO->isInvisible()) {
+			return updateError(creO, "!sendPackets");
+		}
+
+		if (lightUpdate) {
+			auto update = new LightUpdateTransformWithParentMessage(creO, position.getX(), position.getZ(), position.getY(), creO->getParentID());
+			creO->broadcastMessage(update, false);
+		} else {
+			auto update = new UpdateTransformWithParentMessage(creO, position.getX(), position.getZ(), position.getY(), creO->getParentID());
+			creO->broadcastMessage(update, false);
+		}
+	}
 };
 
-
-#endif /*DATATRANSFORMWITHPARENT_H_*/
+#endif // DATATRANSFORMWITHPARENT_H_

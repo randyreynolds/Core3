@@ -19,6 +19,7 @@ import server.zone.objects.player.events.PvpTefRemovalTask;
 import server.zone.objects.scene.SceneObject;
 import server.zone.objects.structure.StructureObject;
 import server.zone.objects.waypoint.WaypointObject;
+import server.zone.objects.ship.ShipObject;
 include templates.SharedObjectTemplate;
 import server.zone.ZoneClientSession;
 import server.login.account.Account;
@@ -42,15 +43,20 @@ include server.zone.objects.player.variables.IgnoreList;
 include server.zone.objects.player.variables.SchematicList;
 include server.zone.objects.player.variables.WaypointList;
 include server.zone.objects.player.variables.PlayerQuestData;
+include server.zone.objects.player.variables.SpaceLaunchPoint;
 include server.zone.objects.scene.variables.DeltaVector;
 include server.zone.objects.scene.variables.DeltaVectorMap;
 include server.zone.objects.scene.variables.DeltaBitArray;
+include server.zone.objects.transaction.TransactionLog;
+include server.zone.objects.player.PlayerBitmasks;
 
 @json
 class PlayerObject extends IntangibleObject {
 	protected int playerLogLevel;
 
-	protected unsigned int characterBitmask;
+	@dereferenced
+	protected PlayerBitmasks playerBitmask;
+
 	protected string title;
 
 	protected string savedTerrainName;
@@ -58,6 +64,8 @@ class PlayerObject extends IntangibleObject {
 
 	@dereferenced
 	protected Badges badges;
+
+	protected int birthDate;
 
 	protected int forcePower;
 	protected int forcePowerMax;
@@ -89,6 +97,8 @@ class PlayerObject extends IntangibleObject {
 	protected boolean teleporting;
 
 	protected boolean onLoadScreen;
+
+	protected boolean forcedTransform;
 
 	protected boolean muted;
 	protected string mutedReason;
@@ -125,6 +135,12 @@ class PlayerObject extends IntangibleObject {
 
 	@dereferenced
 	protected AbilityList abilityList;
+
+	@dereferenced
+	protected transient AbilityList droidCommandList;
+
+	@dereferenced
+	protected transient AbilityList activeAbilities;
 
 	@dereferenced
 	protected FriendList friendList;
@@ -178,12 +194,16 @@ class PlayerObject extends IntangibleObject {
 	@dereferenced
 	protected Vector<string> lastNpcConvoOptions; //Deprecate. Conversation could also be a session.
 
-	protected unsigned long conversatingCreature; //If conversation is a session, then this would be stored on the session.
+	protected unsigned long conversatingObject; //If conversation is a session, then this would be stored on the session.
 
 	// Jedi Trainers.
 	@local
 	@dereferenced
 	protected Vector3 trainerCoordinates;
+
+	@local
+	@dereferenced
+	protected Vector3 lastLogoutWorldPosition;
 
 	protected string trainerZoneName;
 
@@ -243,6 +263,14 @@ class PlayerObject extends IntangibleObject {
 	protected Time lastGcwPvpCombatActionTimestamp;
 
 	@dereferenced
+	protected Time lastCrackdownGcwCombatActionTimestamp;
+
+	@dereferenced
+	protected Time lastPvpAreaCombatActionTimestamp;
+
+	protected unsigned int crackdownFactionTefCrc;
+
+	@dereferenced
 	protected transient Reference<PvpTefRemovalTask> pvpTefTask;
 
 	@dereferenced
@@ -272,6 +300,14 @@ class PlayerObject extends IntangibleObject {
 	@weakReference
 	protected transient SceneObject currentClientPathWaypoint;
 
+	@dereferenced
+	protected SpaceLaunchPoint launchPoint;
+
+	protected int pilotTier;
+	protected unsigned int pilotSquadron;
+
+	protected boolean tutorialParticipant;
+
 	/**
 	 * the key is the quest.hashCode()
 	 */
@@ -287,22 +323,13 @@ class PlayerObject extends IntangibleObject {
 	protected transient unsigned long sessionStatsActivityXP;
 	protected transient unsigned long sessionStatsActivityMovement;
 	protected transient unsigned long sessionStatsTotalMovement;
+	protected transient unsigned long sessionStatsTotalCredits;
 	protected transient string sessionStatsIPAddress;
-
-	public static final int LFG = 1;
-	public static final int NEWBIEHELPER = 2;
-	public static final int ROLEPLAYER = 4;
-	public static final int AFK = 0x80;
-	public static final int LD = 0x100;
-	public static final int FACTIONRANK = 0x200;
-	public static final int ANONYMOUS = 0x80000000;
 
 	public static final int ONLINE = 1;
 	public static final int OFFLINE = 2;
 	public static final int LINKDEAD = 3;
-	public static final int LOGGINGIN = 4;
 	public static final int LOGGINGOUT = 5;
-	public static final int LOADING = 6;
 
 	public static final int PVP_RATING_FLOOR = 500;
 	public static final unsigned long PVP_RESET_TIME = 259200000; // 3 days
@@ -310,14 +337,13 @@ class PlayerObject extends IntangibleObject {
 	public PlayerObject() {
 		playerLogLevel = 4; // INFO
 
-		characterBitmask = 0;
-
 		commandMessageStrings.setNoDuplicateInsertPlan();
 
 		bankLocation = "";
 
 		teleporting = false;
 		onLoadScreen = false;
+		forcedTransform = false;
 
 		muted = false;
 		mutedReason = "";
@@ -335,7 +361,9 @@ class PlayerObject extends IntangibleObject {
 
 		skillPoints = 0;
 
-		conversatingCreature = 0;
+		conversatingObject = 0;
+
+		birthDate = 0;
 
 		forcePower = 0;
 		forcePowerMax = 0;
@@ -363,7 +391,7 @@ class PlayerObject extends IntangibleObject {
 
 		languageID = 0;
 
-		setOffline();
+		onlineStatus = OFFLINE;
 
 		performanceBuffTarget = 0;
 
@@ -372,6 +400,9 @@ class PlayerObject extends IntangibleObject {
 
 		lastBhPvpCombatActionTimestamp.updateToCurrentTime();
 		lastGcwPvpCombatActionTimestamp.updateToCurrentTime();
+		lastCrackdownGcwCombatActionTimestamp.updateToCurrentTime();
+		lastPvpAreaCombatActionTimestamp.updateToCurrentTime();
+		crackdownFactionTefCrc = 0;
 
 		lastDigestion.updateToCurrentTime();
 
@@ -394,6 +425,11 @@ class PlayerObject extends IntangibleObject {
 		tosVersionAccepted = 0;
 
 		miliSecsPlayed = 0;
+
+		pilotTier = 0;
+		pilotSquadron = 0;
+
+		tutorialParticipant = false;
 
 		Logger.setLoggingName("PlayerObjectBase");
 	}
@@ -483,6 +519,8 @@ class PlayerObject extends IntangibleObject {
 	@dirty
 	public native void checkAndShowTOS();
 
+	public native void createHelperDroid();
+
 	@dirty
 	public synchronized int getTotalOwnedStructureCount() {
 		return ownedStructures.size();
@@ -522,7 +560,8 @@ class PlayerObject extends IntangibleObject {
 	 * @param notifyClient Boolean to determing whether the client should receive a delta packet for the experience gain.
 	 * @return returns total experience awarded
 	 */
-	public native int addExperience(final string xpType, int xp, boolean notifyClient = true);
+	@local
+	public native int addExperience(@dereferenced TransactionLog trx, final string xpType, int xp, boolean notifyClient = true);
 
 	 /**
 	 * Removes experience of a type from the player's experience pool.
@@ -531,7 +570,8 @@ class PlayerObject extends IntangibleObject {
 	 * @param xpType The string value for the type of experience to remove.
 	 * @param notifyClient Boolean to determing whether the client should receive a delta packet for the experience loss.
 	 */
-	public native void removeExperience(final string xpType, boolean notifyClient = true);
+	@local
+	public native void removeExperience(@dereferenced TransactionLog trx, final string xpType, boolean notifyClient = true);
 
 	/**
 	 * Checks if the player has capped the experience type.
@@ -654,6 +694,12 @@ class PlayerObject extends IntangibleObject {
 	public native void removeAbility(Ability ability, boolean notifyClient = true);
 
 	@local
+	public native void addDroidCommands(@dereferenced Vector<Ability> abilities, boolean notifyClient = true);
+
+	@local
+	public native void removeDroidCommands();
+
+	@local
 	public native boolean addSchematics(@dereferenced Vector<DraftSchematic> schematics, boolean notifyClient = true);
 
 	@local
@@ -735,6 +781,7 @@ class PlayerObject extends IntangibleObject {
 	 * @param amount The float amount of faction points to add.
 	 */
 	public native void increaseFactionStanding(final string factionName, float amount);
+	public native void giveCoaBonus(final string factionName, float amount, float currentStanding);
 	public native void decreaseFactionStanding(final string factionName, float amount);
 	public native void setFactionStanding(final string factionName, float amount);
 
@@ -762,27 +809,37 @@ class PlayerObject extends IntangibleObject {
 
 	public native void doRecovery(int latency);
 
-	private native void checkForNewSpawns();
-
 	public native void disconnect(boolean closeClient, boolean doLock);
 
 	public native void reload(ZoneClientSession client);
 
-	public void setOffline() {
-		if (isLinkDead()) {
-			// clear LD flag
-		}
-
-		onlineStatus = OFFLINE;
-	}
+	public native void setOffline();
 
 	public native void setLinkDead(boolean isSafeLogout = false);
 
 	public native void setOnline();
 
-	public void setLoggingOut() {
-		onlineStatus = LOGGINGOUT;
-	}
+	public native void setLoggingOut();
+
+	public native void activateJournalQuest(unsigned int questCrc, boolean notifyClient = true);
+
+	public native void completeJournalQuest(unsigned int questCrc, boolean notifyClient = true);
+
+	public native void clearJournalQuest(unsigned int questCrc, boolean notifyClient = true);
+
+	public native void activateJournalQuestTask(unsigned int questCrc, int taskNum, boolean notifyClient = true);
+
+	public native void completeJournalQuestTask(unsigned int questCrc, int taskNum, boolean notifyClient = true);
+
+	public native void clearJournalQuestTask(unsigned int questCrc, int taskNum, boolean notifyClient = true);
+
+	public native boolean isJournalQuestActive(unsigned int questCrc);
+
+	public native boolean isJournalQuestComplete(unsigned int questCrc);
+
+	public native boolean isJournalQuestTaskActive(unsigned int questCrc, int taskNum);
+
+	public native boolean isJournalQuestTaskComplete(unsigned int questCrc, int taskNum);
 
 	/**
 	 * Sends a badges response message
@@ -828,16 +885,18 @@ class PlayerObject extends IntangibleObject {
 	@dereferenced
 	@local
 	@read
-	public native PlayerQuestData getQuestData(unsigned int questHashCode);
+	public native PlayerQuestData getQuestData(unsigned int questCrc);
 
 	@read
-	public boolean hasQuestData(unsigned int questHashCode) {
-		return playerQuestsData.contains(questHashCode);
+	public boolean hasQuestData(unsigned int questCrc) {
+		return playerQuestsData.contains(questCrc);
 	}
 
 	@local
-	public native void setPlayerQuestData(unsigned int questHashCode, @dereferenced PlayerQuestData data, boolean notifyClient = true);
+	public native void setPlayerQuestData(unsigned int questCrc, @dereferenced PlayerQuestData data, boolean notifyClient = true);
 
+	@local
+	public native void clearPlayerQuestData(unsigned int questCrc, boolean notifyClient = true);
 	/**
 	 * Gets the faction point list.
 	 */
@@ -884,16 +943,16 @@ class PlayerObject extends IntangibleObject {
 		lastNpcConvoOptions.removeAll();
 	}
 
-	public void setConversatingCreature(CreatureObject creature) {
+	public void setConversatingObject(SceneObject creature) {
 		if (!creature)
-			conversatingCreature = 0;
+			conversatingObject = 0;
 		else
-			conversatingCreature = creature.getObjectID();
+			conversatingObject = creature.getObjectID();
 	}
 
 	@read
-	public unsigned long getConversatingCreature() {
-		return conversatingCreature;
+	public unsigned long getConversatingObject() {
+		return conversatingObject;
 	}
 
 	@local
@@ -902,7 +961,7 @@ class PlayerObject extends IntangibleObject {
 	@local
 	@dereferenced
 	@read
-	public native Vector3 getTrainerCoordinates();
+	public native Vector3 getJediTrainerCoordinates();
 
 	public void setTrainerZoneName(string zoneName) {
 		trainerZoneName = zoneName;
@@ -928,9 +987,9 @@ class PlayerObject extends IntangibleObject {
 	}
 
 	/**
-	 * Unloads all the spawned creatures from the datapad control devices
+	 * Unloads all the spawned objects from the datapad control devices
 	 */
-	public native void unloadSpawnedChildren();
+	public native void unloadSpawnedChildren(boolean skipShips = false);
 
 	public void addToConsentList(final string name) {
 		consentList.put(name);
@@ -1025,12 +1084,14 @@ class PlayerObject extends IntangibleObject {
 		return savedTerrainName;
 	}
 
+	public native void setSavedTerrainName(final string name);
+
 	public void setSavedParentID(unsigned long id) {
 		savedParentID = id;
 	}
 
-	public void setSavedTerrainName(final string name) {
-		savedTerrainName = name;
+	public void setBirthDate(int date) {
+		birthDate = date;
 	}
 
 	public native void setForcePower(int fp, boolean notifyClient = true);
@@ -1216,6 +1277,10 @@ class PlayerObject extends IntangibleObject {
 		badges.setBadge(badge);
 	}
 
+	public void revokeBadge(unsigned int badge) {
+		badges.unsetBadge(badge);
+	}
+
 	public native void awardBadge(unsigned int badge);
 
 	public void setTeleporting(boolean val) {
@@ -1224,6 +1289,10 @@ class PlayerObject extends IntangibleObject {
 
 	public void setOnLoadScreen(boolean val) {
 		onLoadScreen = val;
+	}
+
+	public void setForcedTransform(boolean val) {
+		forcedTransform = val;
 	}
 
 	@read
@@ -1271,13 +1340,19 @@ class PlayerObject extends IntangibleObject {
 	}
 
 	@read
+	public boolean hasDroidCommand(final string ability) {
+		return abilityList.contains(ability);
+	}
+
+	@read
 	public boolean hasCommandMessageString(unsigned int actionCRC) {
 		return commandMessageStrings.contains(actionCRC);
 	}
 
+	@local
 	@read
-	public unsigned int getCharacterBitmask() {
-		return characterBitmask;
+	public final PlayerBitmasks getPlayerBitmasks() {
+		return playerBitmask;
 	}
 
 	@read
@@ -1327,16 +1402,10 @@ class PlayerObject extends IntangibleObject {
 		return (adminLevel == 15 && hasAbility("admin"));
 	}
 
-	public void setCharacterBitmask(unsigned int bitmask) {
-		characterBitmask = bitmask;
-	}
-
-	public native boolean setCharacterBit(unsigned int bit, boolean notifyClient = false);
-	public native boolean clearCharacterBit(unsigned int bit, boolean notifyClient = false);
+	public native boolean setPlayerBit(unsigned int bit, boolean notifyClient = false);
+	public native boolean clearPlayerBit(unsigned int bit, boolean notifyClient = false);
 	public native void toggleCharacterBit(unsigned int bit);
-	/**
-	 * is the player AFK
-	 */
+
 	@read
 	public native boolean isLFG();
 
@@ -1355,12 +1424,12 @@ class PlayerObject extends IntangibleObject {
 	@local
 	@read
 	public final VectorMap<string, int> getXpTypeCapList() {
-	    return xpTypeCapList;
+		return xpTypeCapList;
 	}
 
 	@local
 	public VectorMap<string, int> getXpTypeCapList() {
-	    return xpTypeCapList;
+		return xpTypeCapList;
 	}
 
 	@local
@@ -1393,6 +1462,14 @@ class PlayerObject extends IntangibleObject {
 		return completedQuests;
 	}
 
+	// The client tracks time played in 30s intervals
+	@read
+	public int getTotalPlayedTime() {
+		int totalTime = miliSecsPlayed / 1000 / 30;
+
+		return totalTime;
+	}
+
 	@read
 	public int getForcePower() {
 		return forcePower;
@@ -1406,7 +1483,7 @@ class PlayerObject extends IntangibleObject {
 	@local
 	@read
 	public final AbilityList getAbilityList() {
-		return abilityList;
+		return activeAbilities;
 	}
 
 	@local
@@ -1482,6 +1559,11 @@ class PlayerObject extends IntangibleObject {
 		return onLoadScreen;
 	}
 
+	@read
+	public boolean isForcedTransform() {
+		return forcedTransform;
+	}
+
 	public void addChatRoom(unsigned int roomID) {
 		chatRooms.put(roomID);
 	}
@@ -1554,18 +1636,8 @@ class PlayerObject extends IntangibleObject {
 	}
 
 	@read
-	public boolean isLoading() {
-		return onlineStatus == LOADING || onlineStatus == LOGGINGOUT;
-	}
-
-	@read
 	public boolean isLinkDead() {
 		return onlineStatus == LINKDEAD;
-	}
-
-	@read
-	public boolean isLoggingIn() {
-		return onlineStatus == LOGGINGIN;
 	}
 
 	@read
@@ -1596,6 +1668,14 @@ class PlayerObject extends IntangibleObject {
 	public int getSkillPoints() {
 		return skillPoints;
 	}
+
+	@local
+	public native void setLastLogoutWorldPosition();
+
+	@local
+	@dereferenced
+	@read
+	public native Vector3 getLastLogoutWorldPosition();
 
 	@local
 	public ValidatedPosition getLastValidatedPosition() {
@@ -1724,21 +1804,49 @@ class PlayerObject extends IntangibleObject {
 	@read
 	public native Time getLastGcwPvpCombatActionTimestamp();
 
-	public native void updateLastPvpCombatActionTimestamp(boolean updateGcwAction, boolean updateBhAction);
+	@dereferenced
+	@local
+	@read
+	public native Time getLastGcwCrackdownCombatActionTimestamp();
+
+	@dereferenced
+	@local
+	@read
+	public native Time getLastPvpAreaCombatActionTimestamp();
+
+	public native void updateLastCombatActionTimestamp(boolean updateGcwCrackdownAction, boolean updateGcwAction, boolean updateBhAction);
 
 	public native void updateLastBhPvpCombatActionTimestamp();
 
 	public native void updateLastGcwPvpCombatActionTimestamp();
 
+	public native void updateLastPvpAreaCombatActionTimestamp();
+
+	@read
+	public native boolean hasTef();
+
 	@read
 	public native boolean hasPvpTef();
 
 	@read
+	public native boolean hasGcwTef();
+
+	@read
 	public native boolean hasBhTef();
 
-	public native void schedulePvpTefRemovalTask(boolean removeGcwTefNow, boolean removeBhTefNow);
+	public native void setCrackdownTefTowards(unsigned int factionCrc, boolean scheduleTefRemovalTask = true);
+
+	@read
+	public native boolean hasCrackdownTefTowards(unsigned int factionCrc);
+
+	@read
+	public native boolean hasCrackdownTef();
+
+	public native void schedulePvpTefRemovalTask(boolean removeCrackdownGcwTefNow, boolean removeGcwTefNow, boolean removeBhTefNow);
 
 	public native void schedulePvpTefRemovalTask(boolean removeNow = false);
+
+	public native boolean isInPvpArea(boolean checkTime = true);
 
 	public void addVendor(SceneObject vendor) {
 		ownedVendors.add(vendor.getObjectID());
@@ -1877,6 +1985,9 @@ class PlayerObject extends IntangibleObject {
 	@dirty
 	public native int getCharacterAgeInDays();
 
+	@dirty
+	public native int getBirthDate();
+
 	public void addToReactionFines(int fine) {
 		reactionFines = reactionFines + fine;
 	}
@@ -1970,6 +2081,76 @@ class PlayerObject extends IntangibleObject {
 		isPlayerCloning = val;
 	}
 
+	/*
+	*	JTL Mutators
+	*/
+
+	public void setSpaceLaunchZone(string zoneName) {
+		launchPoint.setGroundZoneName(zoneName);
+	}
+
+	public void setSpaceLaunchCityName(string cityName) {
+		launchPoint.setCityName(cityName);
+	}
+
+	public void setSpaceLaunchLocation(@dereferenced Vector3 location) {
+		launchPoint.setLocation(location);
+	}
+
+	public void incrementPilotTier() {
+		if (pilotTier > 4) {
+			return;
+		}
+
+		pilotTier = pilotTier + 1;
+	}
+
+	public void setPilotTier(int tier) {
+		if (tier > 5 || tier < 0) {
+			return;
+		}
+
+		pilotTier = tier;
+	}
+
+	public void resetPilotTier() {
+		pilotTier = 0;
+	}
+
+	public void setPilotSquadron(unsigned int squadron) {
+		pilotSquadron = squadron;
+	}
+
+	/*
+	*	JTL Accessors
+	*/
+
+	@dereferenced
+	public string getSpaceLaunchZone() {
+		return launchPoint.getGoundZoneName();
+	}
+
+	@dereferenced
+	public string getSpaceLaunchCityName() {
+		return launchPoint.getCityName();
+	}
+
+	@local
+	@dereferenced
+	public Vector3 getSpaceLaunchLocation() {
+		return launchPoint.getLocation();
+	}
+
+	@read
+	public int getPilotTier() {
+		return pilotTier;
+	}
+
+	@read
+	public int getPilotSquadron() {
+		return pilotSquadron;
+	}
+
 	@read
 	public unsigned long getPlayedMiliSecs() {
 		return miliSecsPlayed;
@@ -1986,8 +2167,22 @@ class PlayerObject extends IntangibleObject {
 	}
 
 	@read
+	public long getSessionTotalCredits() {
+		return sessionStatsTotalCredits;
+	}
+
+	@read
 	public native string getMiliSecsTimeString(unsigned long miliSecs, boolean verbose = false);
 
 	@read
 	public native string getPlayedTimeString(boolean verbose = false);
+
+	public void setTutorialParticpant() {
+		tutorialParticipant = true;
+	}
+
+	@read
+	public boolean isTutorialParticipant() {
+		return tutorialParticipant;
+	}
 }

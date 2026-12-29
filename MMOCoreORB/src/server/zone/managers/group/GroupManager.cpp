@@ -6,6 +6,7 @@
 
 #include "server/zone/ZoneServer.h"
 #include "server/zone/Zone.h"
+#include "server/zone/SpaceZone.h"
 
 #include "server/chat/room/ChatRoom.h"
 
@@ -25,342 +26,410 @@
 #include "server/zone/objects/player/sui/callbacks/GroupLootPickLooterSuiCallback.h"
 #include "server/zone/packets/object/OpenLotteryWindow.h"
 #include "server/zone/objects/player/sessions/LootLotterySession.h"
+#include "server/zone/packets/group/GroupObjectDeltaMessage6.h"
 
+// #define DEBUG_GROUPS
 
 GroupManager::GroupManager() {
+	setLoggingName("GroupManager");
 }
 
 bool GroupManager::playerIsInvitingOwnPet(CreatureObject* inviter, CreatureObject* target) {
-	return inviter != nullptr
-			&& target != nullptr
-			&& target->isPet()
-			&& target->getCreatureLinkID() != 0
-			&& target->getCreatureLinkID() == inviter->getObjectID();
+	return inviter != nullptr && target != nullptr && target->isPet() && target->getCreatureLinkID() != 0 && target->getCreatureLinkID() == inviter->getObjectID();
 }
 
-void GroupManager::inviteToGroup(CreatureObject* leader, CreatureObject* target) {
-	// Pre: leader locked
-	// Post: player invited to leader's group, leader locked
+void GroupManager::inviteToGroup(CreatureObject* inviter, CreatureObject* target) {
+	// Pre: inviter locked
+	// Post: player invited to inviter's group and inviter locked
 
-	Locker clocker(target, leader);
+	bool galaxyWide = ConfigManager::instance()->getBool("Core3.PlayerManager.GalaxyWideGrouping", false);
 
-	if (target == leader) {
-		leader->sendSystemMessage("@group:invite_no_target_self");
+	if (target == inviter) {
+		inviter->sendSystemMessage("@group:invite_no_target_self");
 		return;
 	}
 
-	if (leader->isGrouped()) {
-		ManagedReference<GroupObject*> group = leader->getGroup();
+	bool targetIsPet = target->isPet();
 
-		if (playerIsInvitingOwnPet(leader, target)) {
-			if (!target->isInRange(leader, 120)) {
+	if (inviter->isGrouped()) {
+		ManagedReference<GroupObject*> group = inviter->getGroup();
+
+		if (targetIsPet && playerIsInvitingOwnPet(inviter, target)) {
+			if (!target->isInRange(inviter, 120)) {
 				return;
 			}
-		}
-		else if (group->getLeader() != leader) {
-			leader->sendSystemMessage("@group:must_be_leader");
+		} else if (group->getLeader() != inviter) {
+			inviter->sendSystemMessage("@group:must_be_leader");
 			return;
 		}
 
 		// can't invite if the group is full
 		if (group->getGroupSize() >= 20) {
-			leader->sendSystemMessage("@group:full");
+			inviter->sendSystemMessage("@group:full");
 			return;
 		}
 	}
 
+	// Lock the target invited creature to the inviter
+	Locker clocker(target, inviter);
+
 	if (target->isGrouped()) {
 		StringIdChatParameter stringId;
 		stringId.setStringId("group", "already_grouped");
-		stringId.setTT(target->getObjectID());
-		leader->sendSystemMessage(stringId);
-		//leader->sendSystemMessage("group", "already_grouped", player->getObjectID());
+
+		if (galaxyWide) {
+			stringId.setTT(target->getDisplayedName());
+		} else {
+			stringId.setTT(target->getObjectID());
+		}
+
+		inviter->sendSystemMessage(stringId);
 
 		return;
 	}
 
-	if (target->getGroupInviterID() == leader->getObjectID()) {
-		StringIdChatParameter stringId;
-		stringId.setStringId("group", "considering_your_group");
-		stringId.setTT(target->getObjectID());
-		leader->sendSystemMessage(stringId);
-		//leader->sendSystemMessage("group", "considering_your_group", player->getObjectID());
+	// Checks for players only
+	if (!targetIsPet) {
+		// Target Player has already been invited to join your group
+		if (target->getGroupInviterID() == inviter->getObjectID()) {
+			StringIdChatParameter stringId;
+			stringId.setStringId("group", "considering_your_group");
 
-		return;
-	} else if (target->getGroupInviterID() != 0) {
-		StringIdChatParameter stringId;
-		stringId.setStringId("group", "considering_other_group"); // %TT is considering joining another group.
-		stringId.setTT(target->getObjectID());
-		leader->sendSystemMessage(stringId);
+			if (galaxyWide) {
+				stringId.setTT(target->getDisplayedName());
+			} else {
+				stringId.setTT(target->getObjectID());
+			}
 
-		return;
+			inviter->sendSystemMessage(stringId);
+
+			return;
+		// Target Player has already been invited to join another group
+		} else if (target->getGroupInviterID() != 0) {
+			StringIdChatParameter stringId;
+			stringId.setStringId("group", "considering_other_group"); // %TT is considering joining another group.
+
+			if (galaxyWide) {
+				stringId.setTT(target->getDisplayedName());
+			} else {
+				stringId.setTT(target->getObjectID());
+			}
+
+			inviter->sendSystemMessage(stringId);
+
+			return;
+		}
 	}
 
-	target->updateGroupInviterID(leader->getObjectID());
-
+	// Send invite message to inviter
 	StringIdChatParameter stringId;
 	stringId.setStringId("group", "invite_leader");
 	stringId.setTT(target->getDisplayedName());
-	leader->sendSystemMessage(stringId);
+	inviter->sendSystemMessage(stringId);
+
+	// Set the target groupInvterID
+	target->updateGroupInviterID(inviter->getObjectID(), !targetIsPet);
 
 	if (target->isPlayerCreature()) {
+		// Send invited message to target player
 		stringId.setStringId("group", "invite_target");
-		stringId.setTT(leader->getDisplayedName());
+		stringId.setTT(inviter->getDisplayedName());
 		target->sendSystemMessage(stringId);
 
-	} else if (target->isPet()) {
-		unsigned long long ownerId = target->getCreatureLinkID();
-		ManagedReference<CreatureObject*> owner = target->getZoneServer()->getObject(ownerId).castTo<CreatureObject*>();
+	} else if (targetIsPet) {
+		ManagedReference<CreatureObject*> owner = target->getLinkedCreature();
 
-		if (owner != nullptr && owner != leader)
+		// Send message to pet own that it has been invited to join their group if they are not the leader
+		if (owner != nullptr && owner->getObjectID() != inviter->getObjectID()) {
 			owner->sendSystemMessage("@pet/pet_menu:pet_invited"); // Your pet has been invited to join your group.
+		}
 
-		joinGroup(target);
+		// Lambda out the pet joining the group for a random amount of time to alleviate issue with multiple pets joining at the same time
+		Reference<CreatureObject*> targetRef = target;
+		uint64 randDelay = 250 + System::random(250);
+
+		Core::getTaskManager()->scheduleTask([targetRef]() {
+			if (targetRef == nullptr) {
+				return;
+			}
+
+			GroupManager::instance()->joinGroup(targetRef);
+		}, "PetJoinGroupLambda", randDelay);
 	}
 }
 
-void GroupManager::joinGroup(CreatureObject* player) {
-	//Pre: player locked
-	//Post: player locked
-	uint64 inviterID = player->getGroupInviterID();
+void GroupManager::joinGroup(CreatureObject* creature) {
+	// Pre & Post: No locks
 
-	Zone* zone = player->getZone();
+	if (creature == nullptr)
+		return;
+
+	uint64 inviterID = creature->getGroupInviterID();
+
+	if (inviterID == 0) {
+		return;
+	}
+
+	auto zone = creature->getZone();
 
 	if (zone == nullptr)
 		return;
 
-	ManagedReference<ZoneServer*> server = zone->getZoneServer();
-	ManagedReference<SceneObject*> object = server->getObject(inviterID);
+	auto zoneServer = creature->getZoneServer();
 
-	if (object == nullptr || !object->isPlayerCreature() || object == player)
+	if (zoneServer == nullptr)
 		return;
 
-	CreatureObject* inviter = cast<CreatureObject*>( object.get());
-	GroupObject* group = nullptr;
+	ManagedReference<SceneObject*> object = zoneServer->getObject(inviterID);
 
-	Locker clocker(inviter, player);
+	if (object == nullptr || !object->isPlayerCreature() || object->getObjectID() == creature->getObjectID())
+		return;
 
-	group = inviter->getGroup();
+	auto leader = object->asCreatureObject();
+
+	if (leader == nullptr)
+		return;
+
+	auto group = leader->getGroup();
 
 	if (group == nullptr) {
-		group = createGroup(inviter);
+		// Lock the group Leader before we create a new group
+		Locker lock(leader);
 
-		if (group == nullptr)
-			return;
+		// Leader does not have a group, so they create a new one
+		createGroup(leader, creature);
+		return;
 	}
 
-	Locker clocker2(group, player);
+	// Lock the group
+	Locker glock(group);
+
+	// Cross lock the player that is joining the group
+	Locker clocker(creature, group);
 
 	if (group->getGroupSize() >= 20) {
-		clocker.release();
+		creature->updateGroupInviterID(0);
 
-		player->updateGroupInviterID(0);
-
-		player->sendSystemMessage("The group is full.");
+		creature->sendSystemMessage("The group is full.");
 		return;
 	}
 
 	// if inviter IS in the group but is not the leader
-	if (group->getLeader() != inviter && !playerIsInvitingOwnPet(inviter, player)) {
-		player->updateGroupInviterID(0);
+	if (group->getLeaderID() != leader->getObjectID() && !playerIsInvitingOwnPet(leader, creature)) {
+		creature->updateGroupInviterID(0);
+
 		StringIdChatParameter param("group", "prose_leader_changed"); // "%TU has abdicated group leadership to %TT."
-		param.setTU( inviter->getDisplayedName() );
-		param.setTT( group->getLeader()->getDisplayedName() ) ;
-		player->sendSystemMessage(param);
+		param.setTU(leader->getDisplayedName());
+		param.setTT(group->getLeader()->getDisplayedName());
+
+		creature->sendSystemMessage(param);
 
 		return;
-    }
+	}
 
-	player->debug("joining group");
+#ifdef DEBUG_GROUPS
+	info(true) << "Player: " << player->getDisplayedName() << " joining group of " << leader->getDisplayedName();
+#endif
 
-	player->updateGroup(group);
-	group->addMember(player);
+	// Add new member to group
+	group->addMember(creature);
+	creature->updateGroup(group);
 
-	if (player->isPlayerCreature()) {
-		player->sendSystemMessage("@group:joined_self");
+	// Update the pvp status for those around the new member
+	group->updatePvPStatusNearCreature(creature);
+
+	if (creature->isPlayerCreature()) {
+		creature->sendSystemMessage("@group:joined_self");
 
 		//Inform new member who the Master Looter is.
 		if (group->getLootRule() == MASTERLOOTER) {
 			StringIdChatParameter masterLooter("group","set_new_master_looter");
 			masterLooter.setTT(group->getMasterLooterID());
-			player->sendSystemMessage(masterLooter);
+			creature->sendSystemMessage(masterLooter);
 		}
 
 		// clear invitee's LFG setting once a group is joined
-		Reference<PlayerObject*> ghost = player->getSlottedObject("ghost").castTo<PlayerObject*>();
-		if (ghost != nullptr)
-			ghost->clearCharacterBit(PlayerObject::LFG, true);
+		auto ghost = creature->getPlayerObject();
+
+		if (ghost != nullptr) {
+			ghost->clearPlayerBit(PlayerBitmasks::LFG, true);
+		}
 
 		ManagedReference<ChatRoom*> groupChat = group->getChatRoom();
-		if (groupChat != nullptr) {
-			groupChat->sendTo(cast<CreatureObject*>(player));
-			server->getChatManager()->handleChatEnterRoomById(player, groupChat->getRoomID(), -1, true);
+		ChatManager* chatMan = zoneServer->getChatManager();
+
+		if (groupChat != nullptr && chatMan != nullptr) {
+			groupChat->sendTo(creature);
+			chatMan->handleChatEnterRoomById(creature, groupChat->getRoomID(), -1, true);
 		}
 
-		if (player->isPlayingMusic()) {
-			ManagedReference<Facade*> facade = player->getActiveSession(SessionFacadeType::ENTERTAINING);
-			ManagedReference<EntertainingSession*> session = dynamic_cast<EntertainingSession*> (facade.get());
-			if (session != nullptr && session->isPlayingMusic()) {
-				String song = session->getPerformanceName();
-				String bandSong = group->getBandSong();
-				if (bandSong == "") {
-					Locker locker(group);
-
-					group->setBandSong(song);
-				} else {
-					if (bandSong != song) {
-						player->sendSystemMessage("@performance:music_join_band_stop"); // You must play the same song as the band.
-						session->stopPlayingMusic();
-					} else {
-						player->sendSystemMessage("@performance:music_join_band_self"); // You join with the band in the currently playing song.
-					}
-				}
-			}
+		if (creature->isPlayingMusic()) {
+			joinGroupEntertainingSession(creature);
 		}
 	}
 
-	player->updateGroupInviterID(0);
+	creature->updateGroupInviterID(0, false);
 }
 
-GroupObject* GroupManager::createGroup(CreatureObject* leader) {
-	// Pre: leader locked
-	// Post: GroupObject is a new group with leader, leader locked.
-	Zone* zone = leader->getZone();
+void GroupManager::createGroup(CreatureObject* leader, CreatureObject* creature) {
+	// Group Leader is locked coming into this function
 
-	if (zone == nullptr)
-		return nullptr;
+	if (leader == nullptr || creature == nullptr)
+		return;
 
-	ManagedReference<ZoneServer*> server = leader->getZone()->getZoneServer();
+#ifdef DEBUG_GROUPS
+	info(true) << "GroupManager::createGroup by player: " << leader->getDisplayedName() << " with invited Creature: " << creature->getDisplayedName();
+#endif
 
-	ManagedReference<GroupObject*> group = cast<GroupObject*>( ObjectManager::instance()->createObject(0x13dcb432, 0, ""));
+	if (leader->getZone() == nullptr)
+		return;
 
-	Locker locker(group);
+	auto zoneServer = leader->getZoneServer();
 
-	group->initializeLeader(leader);
+	if (zoneServer == nullptr)
+		return;
+
+	ManagedReference<SceneObject*> groupSceneO = ObjectManager::instance()->createObject(0x13dcb432, 0, "");
+
+	if (groupSceneO == nullptr)
+		return;
+
+	auto group = cast<GroupObject*>(groupSceneO.get());
+
+	if (group == nullptr)
+		return;
+
+	// Lock the group to the leader
+	Locker lock(group, leader);
+
+	// Initialize leader and primary member
+	if (!group->initializeLeader(leader, creature)) {
+		error() << "Group Manager failed to initialize leader and primary member.";
+		return;
+	}
+
+	// Clear leader and player invite ID's
+	leader->updateGroupInviterID(0, false);
 	group->startChatRoom(leader);
 
+	// Send Baselines
 	group->sendTo(leader, true);
 
-	leader->updateGroup(group);
+	// Remove Leader LFG bit
+	auto leaderGhost = leader->getPlayerObject();
+
+	if (leaderGhost != nullptr)
+		leaderGhost->clearPlayerBit(PlayerBitmasks::LFG, true);
+
 	leader->sendSystemMessage("@group:formed_self");
 
-	// clear inviter's LFG setting once a group is created
-	Reference<PlayerObject*> ghost = leader->getSlottedObject("ghost").castTo<PlayerObject*>();
-	if (ghost != nullptr)
-		ghost->clearCharacterBit(PlayerObject::LFG, true);
+	// Lock the new member
+	Locker memberLock(creature, group);
 
-	if (leader->getGroupInviterID() != 0)
-		leader->updateGroupInviterID(0);
+	// Handle new member
+	creature->updateGroupInviterID(0, false);
 
-	// Set the band song if anyone is playing music
-	if (leader->isPlayingMusic()) {
-		ManagedReference<Facade*> facade = leader->getActiveSession(SessionFacadeType::ENTERTAINING);
-		ManagedReference<EntertainingSession*> session = dynamic_cast<EntertainingSession*> (facade.get());
+	// Send Baselines
+	group->sendTo(creature, true);
 
-		if (session != nullptr && session->isPlayingMusic()) {
-			group->setBandSong(session->getPerformanceName());
+	if (creature->isPlayerCreature()) {
+		creature->sendSystemMessage("@group:joined_self");
 
-			for (int i = 0; i < group->getGroupSize(); ++i) {
-				Reference<CreatureObject*> groupMember = group->getGroupMember(i);
-				if (groupMember == leader) {
-					continue;
-				} else {
-					ManagedReference<Facade*> otherFacade = groupMember->getActiveSession(SessionFacadeType::ENTERTAINING);
-					ManagedReference<EntertainingSession*> otherSession = dynamic_cast<EntertainingSession*> (otherFacade.get());
+		auto playerGhost = creature->getPlayerObject();
 
-					if (otherSession != nullptr && otherSession->isPlayingMusic()) {
-						if (otherSession->getPerformanceName() != group->getBandSong()) {
-							groupMember->sendSystemMessage("@performance:music_join_band_stop"); // You must play the same song as the band.
-							otherSession->stopPlayingMusic();
-						} else {
-							groupMember->sendSystemMessage("@performance:music_join_band_self"); // You join with the band in the currently playing song.
-						}
-					}
-				}
-			}
+		if (playerGhost != nullptr)
+			playerGhost->clearPlayerBit(PlayerBitmasks::LFG, true);
+
+		// Add chatroom
+		ManagedReference<ChatRoom*> groupChat = group->getChatRoom();
+		ChatManager* chatMan = zoneServer->getChatManager();
+
+		if (groupChat != nullptr && chatMan != nullptr) {
+			groupChat->sendTo(creature);
+			groupChat->sendTo(leader);
+
+			chatMan->handleChatEnterRoomById(creature, groupChat->getRoomID(), -1, true);
 		}
-	} else {
-		for (int i = 0; i < group->getGroupSize(); ++i) {
-			Reference<CreatureObject*> groupMember = group->getGroupMember(i);
-			if (groupMember->isPlayingMusic()) {
-				ManagedReference<Facade*> facade = groupMember->getActiveSession(SessionFacadeType::ENTERTAINING);
-				ManagedReference<EntertainingSession*> session = dynamic_cast<EntertainingSession*> (facade.get());
 
-				if (session != nullptr && session->isPlayingMusic()) {
-					String bandSong = group->getBandSong();
-					String song = session->getPerformanceName();
-
-					if (bandSong == "") {
-						group->setBandSong(song);
-					} else if (song != bandSong) {
-						groupMember->sendSystemMessage("@performance:music_join_band_stop"); // You must play the same song as the band.
-						session->stopPlayingMusic();
-					} else {
-						groupMember->sendSystemMessage("@performance:music_join_band_self"); // You join with the band in the currently playing song.
-					}
-				}
-			}
+		if (creature->isPlayingMusic()) {
+			joinGroupEntertainingSession(creature);
 		}
 	}
 
-	return group;
+	GroupObjectDeltaMessage6* groupDelta6 = new GroupObjectDeltaMessage6(group);
+
+	if (groupDelta6 != nullptr) {
+		groupDelta6->initialUpdate();
+		groupDelta6->close();
+
+		group->broadcastMessage(groupDelta6);
+	}
+
+	leader->updateGroup(group);
+	creature->updateGroup(group);
+
+	group->updatePvPStatusNearCreature(leader);
+
+	// Check if the leader is a squadleader, add SL buffs
+	if (group->hasSquadLeader()) {
+		group->addGroupModifiers();
+	}
 }
 
-void GroupManager::leaveGroup(ManagedReference<GroupObject*> group, CreatureObject* player) {
+void GroupManager::leaveGroup(ManagedReference<GroupObject*> group, CreatureObject* creature) {
 	// Pre: player locked
 	// Post: player locked
 	if (group == nullptr)
 		return;
 
-	try {
-		ChatRoom* groupChat = group->getChatRoom();
-		if (groupChat != nullptr && player->isPlayerCreature()) {
-			CreatureObject* playerCreature = cast<CreatureObject*>(player);
+	Locker clocker(group, creature);
 
-			Locker gclocker(groupChat, playerCreature);
-			groupChat->removePlayer(playerCreature);
-			groupChat->sendDestroyTo(playerCreature);
+	try {
+		bool playerMember = creature->isPlayerCreature();
+
+		ChatRoom* groupChat = group->getChatRoom();
+
+		if (groupChat != nullptr && playerMember) {
+			Locker gclocker(groupChat, creature);
+
+			groupChat->removePlayer(creature);
+			groupChat->sendDestroyTo(creature);
 
 			ChatRoom* parentRoom = groupChat->getParent();
-			if (parentRoom != nullptr)
-				parentRoom->sendDestroyTo(playerCreature);
+
+			if (parentRoom != nullptr) {
+				parentRoom->sendDestroyTo(creature);
+			}
 		}
 
-		Locker clocker(group, player);
+		creature->updateGroup(nullptr);
 
-		if (!group->isOtherMemberPlayingMusic(player))
-			group->setBandSong("");
+		if (playerMember) {
+			creature->sendSystemMessage("@group:removed");
+		}
 
-		player->updateGroup(nullptr);
+		creature->unlock();
 
-		//if (player != nullptr && player->isOnline() && !player->isLoggingOut())
-		if (player->isPlayerCreature())
-			player->sendSystemMessage("@group:removed");
+		group->removeMember(creature);
 
-		player->unlock();
+		if (playerMember) {
+			group->sendDestroyTo(creature);
+		}
 
-		group->removeMember(player);
-
-		if (player->isPlayerCreature())
-			group->sendDestroyTo(player);
-
-		player->debug("leaving group");
+		creature->debug("leaving group");
 
 		if (group->getGroupSize() < 2) {
 			group->disband();
 		}
-
 	} catch (Exception& e) {
 		System::out << e.getMessage();
 		e.printStackTrace();
-
 	} catch (...) {
-		player->wlock();
-
+		creature->wlock();
 		throw;
 	}
 
-	player->wlock();
+	creature->wlock();
 }
 
 void GroupManager::disbandGroup(ManagedReference<GroupObject*> group, CreatureObject* player) {
@@ -486,63 +555,45 @@ void GroupManager::kickFromGroup(ManagedReference<GroupObject*> group, CreatureO
 	player->wlock();
 }
 
-void GroupManager::makeLeader(GroupObject* group, CreatureObject* player, CreatureObject* newLeader) {
-	// Pre: player locked
-	// Post: player locked
-	player->unlock();
+void GroupManager::makeLeader(GroupObject* group, CreatureObject* leader, CreatureObject* newLeader) {
+	// Pre: Group is locked
+	if (group == nullptr || leader == nullptr || newLeader == nullptr)
+		return;
+
+#ifdef DEBUG_GROUPS
+	info(true) << "makeLeader -- Group ID: " << group->getObjectID() << " Current Leader: " << leader->getDisplayedName() << " New Leader: " << newLeader->getDisplayedName();
+#endif
 
 	try {
-		group->wlock();
-
-		if (group->getLeader() != player) {
-			player->sendSystemMessage("@group:must_be_leader");
-			group->unlock();
-			player->wlock();
+		// Check that group has the member
+		if (!group->hasMember(newLeader) || group->getLeaderID() != leader->getObjectID()) {
 			return;
 		}
 
-		if (!group->hasMember(newLeader) || !newLeader->isPlayerCreature()) {
-			group->unlock();
-			player->wlock();
-			return;
-		}
+		Locker newLeadLock(newLeader, group);
 
+		// Set the new leader
 		group->makeLeader(newLeader);
-
-		String firstNameLeader;
-		firstNameLeader = "[Offline player]";
-
-		if (newLeader->isPlayerCreature()) {
-			CreatureObject* playerLeader = cast<CreatureObject*>( newLeader);
-
-			if (playerLeader->isOnline())
-				firstNameLeader= playerLeader->getFirstName();
-		}
-
-		StringIdChatParameter message;
-		message.setStringId("group", "new_leader"); // %TU is now the group leader.
-		message.setTU(newLeader->getObjectID());
-
-		for (int i = 0; i < group->getGroupSize(); i++) {
-			Reference<CreatureObject*> play = group->getGroupMember(i);
-
-			if (play->isPlayerCreature())
-				play->sendSystemMessage(message);
-		}
-
-		group->unlock();
 	} catch (...) {
-		group->unlock();
-
-		player->wlock();
-
 		throw;
 	}
-
-	player->wlock();
 }
 
-	void GroupManager::changeLootRule(GroupObject* group, int newRule) {
+void GroupManager::joinGroupEntertainingSession(CreatureObject* player) {
+	// Pre: player is locked
+
+	if (player == nullptr || !player->isPlayingMusic())
+		return;
+
+	ManagedReference<EntertainingSession*> session = player->getActiveSession(SessionFacadeType::ENTERTAINING).castTo<EntertainingSession*>();
+
+	if (session == nullptr)
+		return;
+
+	session->joinBand();
+}
+
+void GroupManager::changeLootRule(GroupObject* group, int newRule) {
 		//Pre: group is locked
 		//Post: group is locked
 		if (group == nullptr)
@@ -610,7 +661,7 @@ void GroupManager::makeLeader(GroupObject* group, CreatureObject* player, Creatu
 		}
 }
 
-	void GroupManager::changeMasterLooter(GroupObject* group, CreatureObject* newLooter, bool enableRule) {
+void GroupManager::changeMasterLooter(GroupObject* group, CreatureObject* newLooter, bool enableRule) {
 		//Pre: group is locked
 		//Post: group is locked
 
@@ -635,7 +686,7 @@ void GroupManager::makeLeader(GroupObject* group, CreatureObject* player, Creatu
 		}
 	}
 
-	void GroupManager::sendMasterLooterList(GroupObject* group, CreatureObject* leader) {
+void GroupManager::sendMasterLooterList(GroupObject* group, CreatureObject* leader) {
 		//Pre: Leader and group are locked
 		//Post: Leader and group are locked
 
@@ -670,7 +721,7 @@ void GroupManager::makeLeader(GroupObject* group, CreatureObject* player, Creatu
 		leader->sendMessage(sui->generateMessage());
 	}
 
-	void GroupManager::notifyMasterLooter(GroupObject* group) {
+void GroupManager::notifyMasterLooter(GroupObject* group) {
 		//Pre: group is locked
 		//Post: group is locked
 
@@ -694,7 +745,7 @@ void GroupManager::makeLeader(GroupObject* group, CreatureObject* player, Creatu
 		}
 	}
 
-	void GroupManager::createLottery(GroupObject* group, AiAgent* corpse) {
+void GroupManager::createLottery(GroupObject* group, AiAgent* corpse) {
 		//Pre: Corpse is locked.
 		//Post: Corpse is locked.
 
@@ -747,7 +798,7 @@ void GroupManager::makeLeader(GroupObject* group, CreatureObject* player, Creatu
 		}
 	}
 
-	void GroupManager::doRandomLoot(GroupObject* group, AiAgent* corpse) {
+void GroupManager::doRandomLoot(GroupObject* group, AiAgent* corpse) {
 		//Pre: Corpse is locked.
 		//Post: Corpse is locked.
 
@@ -812,7 +863,7 @@ void GroupManager::makeLeader(GroupObject* group, CreatureObject* player, Creatu
 		}
 	}
 
-	void GroupManager::transferLoot(GroupObject* group, CreatureObject* winner, SceneObject* object, bool stillGrouped) {
+void GroupManager::transferLoot(GroupObject* group, CreatureObject* winner, SceneObject* object, bool stillGrouped) {
 		//Pre: winner and corpse are locked.
 		//Post: winner and corpse are locked.
 

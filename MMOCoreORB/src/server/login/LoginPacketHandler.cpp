@@ -66,7 +66,7 @@ void LoginPacketHandler::handleLoginClientID(LoginClient* client, Message* pack)
 
 void LoginPacketHandler::handleDeleteCharacterMessage(LoginClient* client, Message* pack) {
 	if (!client->hasAccount()) {
-		Message* msg = new DeleteCharacterReplyMessage(1); //FAIL
+		auto* msg = new DeleteCharacterReplyMessage(1); //FAIL
 		client->sendMessage(msg);
 		return;
 	}
@@ -78,6 +78,9 @@ void LoginPacketHandler::handleDeleteCharacterMessage(LoginClient* client, Messa
 	//pack->shiftOffset(4);
 	uint64 charId = pack->parseLong();
 
+	int dbDelete = 0;
+
+#ifndef WITH_SWGREALMS_API
 	StringBuffer moveStatement;
 	moveStatement << "INSERT INTO deleted_characters SELECT *, 0 as db_deleted FROM characters WHERE character_oid = " << charId;
 	moveStatement << " AND account_id = " << accountId << " AND galaxy_id = " << ServerId << ";";
@@ -89,8 +92,6 @@ void LoginPacketHandler::handleDeleteCharacterMessage(LoginClient* client, Messa
 	StringBuffer deleteStatement;
 	deleteStatement << "DELETE FROM characters WHERE character_oid = " << charId;
 	deleteStatement << " AND account_id = " << accountId << " AND galaxy_id = " << ServerId << ";";
-
-	int dbDelete = 0;
 
 	try {
 		UniqueReference<ResultSet*> moveResults(ServerDatabase::instance()->executeQuery(moveStatement.toString()));
@@ -133,8 +134,17 @@ void LoginPacketHandler::handleDeleteCharacterMessage(LoginClient* client, Messa
 			dbDelete = 1;
 		}
 	}
+#else // WITH_SWGREALMS_API
+	auto swgRealmsAPI = SWGRealmsAPI::instance();
+	String errorMessage;
 
-	Message* msg = new DeleteCharacterReplyMessage(dbDelete);
+	if (swgRealmsAPI == nullptr || !swgRealmsAPI->deleteCharacterBlocking(charId, accountId, ServerId, errorMessage)) {
+		error() << "Failed to delete character: " << errorMessage;
+		dbDelete = 1;
+	}
+#endif // WITH_SWGREALMS_API
+
+	auto* msg = new DeleteCharacterReplyMessage(dbDelete);
 	client->sendMessage(msg);
 }
 

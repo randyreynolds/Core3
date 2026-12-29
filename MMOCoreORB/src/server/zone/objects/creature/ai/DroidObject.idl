@@ -173,11 +173,6 @@ class DroidObject extends AiAgent {
 	}
 
 	@dirty
-	public boolean isCamouflaged(CreatureObject target) {
-		return isAggressiveTo(target) && isConcealed(target);
-	}
-
-	@dirty
 	public boolean hasPower(){
 		return power > 0;
 	}
@@ -452,6 +447,7 @@ class DroidObject extends AiAgent {
 	}
 	@dirty
 	public native boolean isMerchantBarker();
+
 	@dirty
 	public native string getPersonalityStf();
 
@@ -460,6 +456,9 @@ class DroidObject extends AiAgent {
 
 	@dirty
 	public native boolean isCombatDroid();
+
+	@dirty
+	public native boolean isBombDroid();
 
 	@dirty
 	public native boolean isTrapDroid();

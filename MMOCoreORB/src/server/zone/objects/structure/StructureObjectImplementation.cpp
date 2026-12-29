@@ -155,15 +155,16 @@ void StructureObjectImplementation::notifyInsertToZone(Zone* zone) {
 	if (!staticObject && isBuildingObject())
 		info("notifyInsertToZone", true);
 #endif // DEBUG_STRUCTURE_MAINT
+
 	StringBuffer logName;
 
-	logName << getLoggingName()
-		// << " 0x" << String::hexvalueOf((int64)getObjectID())
-		<< " owner: " << String::valueOf(getOwnerObjectID())
-		<< " " << String::valueOf((int)getPositionX()) << " " << String::valueOf((int)getPositionY())
-		<< " " << zone->getZoneName()
-		<< " " << String::valueOf((int)getPositionZ())
-		<< " " << getObjectName()->getFullPath();
+	if (isClientObject()) {
+		logName << "BuildingObject-Client ID: " << getObjectID();
+	} else {
+		logName << "BuildingObject ID: " << getObjectID() << " Owner ID: " << getOwnerObjectID();
+	}
+
+	logName << " Zone: " << zone->getZoneName(); // << " WorldPosition: " << getPosition().toString() << " ObjectName: " << getObjectName()->getFullPath();
 
 	setLoggingName(logName.toString());
 
@@ -186,32 +187,73 @@ void StructureObjectImplementation::notifyInsertToZone(Zone* zone) {
 			structurePermissionList.dropList("VENDOR");
 	}
 
-	if (!staticObject && getBaseMaintenanceRate() != 0 && !isTurret() && !isMinefield()) {
+	if (!staticObject && getBaseMaintenanceRate() != 0 && !isTurret() && !isMinefield() && !isScanner()) {
 		//Decay is 4 weeks.
 		maxCondition = getBaseMaintenanceRate() * 24 * 7 * 4;
 
 		scheduleMaintenanceExpirationEvent();
-	} else if(getOwnerObjectID() != 0 && getCityRegion().get() == nullptr && !isTurret() && !isMinefield()) {
+	} else if((getOwnerObjectID() > 0) && (getCityRegion().get() == nullptr) && !isTurret() && !isMinefield() && !isScanner()) {
 		auto ssot = dynamic_cast<SharedStructureObjectTemplate*>(templateObject.get());
 
-		if (ssot == nullptr)
-			error("SharedStructureObjectTemplate is null?");
-		else if (ssot->getCityRankRequired() > 0 || ssot->isCivicStructure())
-			destroyOrphanCivicStructure();
+		if (ssot == nullptr) {
+			error() << "SharedStructureObjectTemplate is null";
+		} else if (ssot->getCityRankRequired() > 0 || ssot->isCivicStructure()) {
+			Reference<StructureObject*> strucRef = _this.getReferenceUnsafeStaticCast();
+
+			Core::getTaskManager()->scheduleTask([strucRef] {
+				if (strucRef == nullptr) {
+					return;
+				}
+
+				Locker locker(strucRef);
+
+				strucRef->destroyOrphanCivicStructure();
+			}, "destroyOrphanCivicStrucLambda", 240000);
+		}
 	}
 
 	if (isGCWBase() && !isClientObject()) {
 		createNavMesh();
+	} else if (isClientObject()) {
+		String configKey = "Core3.StructureManager.CreateNavMesh." + objectName.getFullPath();
+
+		if (ConfigManager::instance()->getBool(configKey, false)) {
+			info() << configKey << " = true; building navArea around this structure.";
+			createNavMesh();
+		}
 	}
 }
 
 void StructureObjectImplementation::destroyOrphanCivicStructure() {
-	error("Civic structure but not in a city!");
-
-	if (!ConfigManager::instance()->getBool("Core3.Tweaks.StructureObject.DestoryOrphans", false))
+	if (!ConfigManager::instance()->getBool("Core3.Tweaks.StructureObject.DestoryOrphans", false)) {
 		return;
+	}
 
-	auto chatManager = getZoneServer()->getChatManager();
+	auto zoneServer = getZoneServer();
+
+	if (zoneServer == nullptr) {
+		return;
+	}
+
+	auto zone = getZone();
+
+	if (zone == nullptr) {
+		return;
+	}
+
+	// Double check to make sure there is no city region
+	if (getCityRegion().get() != nullptr) {
+		return;
+	}
+
+	auto errorMsg = error();
+
+	errorMsg << "StructureObjectImplementation::destroyOrphanCivicStructure - Civic Structure is not in a city: " << getDisplayedName() << "\n";
+	errorMsg << "Zone: " << zone->getZoneName() << " World Positon: " << getWorldPosition().toString() << " Position: " << getPosition().toString();
+
+	errorMsg.flush();
+
+	auto chatManager = zoneServer->getChatManager();
 	auto structureManager = StructureManager::instance();
 
 	if (chatManager == nullptr || structureManager == nullptr) {
@@ -219,26 +261,30 @@ void StructureObjectImplementation::destroyOrphanCivicStructure() {
 		return;
 	}
 
-	auto name = getZoneServer()->getPlayerManager()->getPlayerName(getOwnerObjectID());
+	auto playerManager = zoneServer->getPlayerManager();
 
-	if (!name.isEmpty()) {
-		UnicodeString subject = "Orphaned city structure destroyed!";
+	if (playerManager != nullptr) {
+		auto name = playerManager->getPlayerName(getOwnerObjectID());
 
-		StringBuffer msg;
+		if (!name.isEmpty()) {
+			UnicodeString subject = "Orphaned city structure destroyed!";
 
-		msg << name << "," << endl << endl;
-		msg << "You are the last known mayor releated to a " << StringIdManager::instance()->getStringId(getObjectName()->getFullPath().hashCode()).toString();
-		msg << " at " << (int)getPositionX() << ", " << (int)getPositionY() << " on " << getZone()->getZoneName() << "." << endl;
-		msg << endl;
-		msg << "This structre has been destroyed because it did not belong to an active city." << endl;
-		msg << endl;
-		msg << "-- The Planetary Civic Authority" << endl;
+			StringBuffer msg;
 
-		UnicodeString body = msg.toString();
+			msg << name << "," << endl << endl;
+			msg << "You are the last known mayor releated to a " << StringIdManager::instance()->getStringId(getObjectName()->getFullPath().hashCode()).toString();
+			msg << " at " << (int)getPositionX() << ", " << (int)getPositionY() << " on " << zone->getZoneName() << "." << endl;
+			msg << endl;
+			msg << "This structre has been destroyed because it did not belong to an active city." << endl;
+			msg << endl;
+			msg << "-- The Planetary Civic Authority" << endl;
 
-		chatManager->sendMail("@city/city:new_city_from", subject, body, name);
-	} else {
-		error("destroyOrphanCivicStructure: Unable to find owner oid: " + String::valueOf(getOwnerObjectID()) + ", destruction email not sent.");
+			UnicodeString body = msg.toString();
+
+			chatManager->sendMail("@city/city:new_city_from", subject, body, name);
+		} else {
+			error("destroyOrphanCivicStructure: Unable to find owner oid: " + String::valueOf(getOwnerObjectID()) + ", destruction email not sent.");
+		}
 	}
 
 	String path = exportJSON("Destroyed by destroyOrphanCivicStructure");
@@ -319,7 +365,7 @@ void StructureObjectImplementation::scheduleMaintenanceExpirationEvent() {
 		if (getOwnerObjectID() == 0)
 			return;
 
-		if (getCityRegion().get() == nullptr && !isTurret() && !isMinefield())
+		if (getCityRegion().get() == nullptr && !isTurret() && !isMinefield() && !isScanner())
 			error("scheduleMaintenanceExpirationEvent: getMaintenanceRate() <= 0 but not in a city!");
 
 		// No maintenance cost, structure maintenance cannot expire.
@@ -373,7 +419,7 @@ void StructureObjectImplementation::scheduleMaintenanceExpirationEvent() {
 			//any further rescheduling.
 
 			//Randomize maintenance tasks over the first hour after server restart.
-			secondsRemaining = System::random(60 * 60);
+			secondsRemaining = ConfigManager::instance()->getInt("Core3.StructureObject.MaintenanceBootDelay", 600) + System::random(60 * 60);
 		} else if (secondsRemaining > 24 * 60 * 60) {
 			//Run maintenance task at least one time every day but randomized to spread it out.
 			secondsRemaining = 12 * 60 * 60 + System::random(12 * 60 * 60);
@@ -395,7 +441,7 @@ void StructureObjectImplementation::scheduleMaintenanceTask(int secondsFromNow) 
 		if (getOwnerObjectID() == 0)
 			return;
 
-		if (getCityRegion().get() == nullptr && !isTurret() && !isMinefield())
+		if (getCityRegion().get() == nullptr && !isTurret() && !isMinefield() && !isScanner())
 			error("scheduleMaintenanceTask: getMaintenanceRate() <= 0 but not in a city!");
 
 		return;
@@ -482,7 +528,7 @@ void StructureObjectImplementation::updateStructureStatus() {
 	 */
 
 	if(isCivicStructure()) {
-		if (getCityRegion().get() == nullptr && !isTurret() && !isMinefield())
+		if (getCityRegion().get() == nullptr && !isTurret() && !isMinefield() && !isScanner())
 			error("updateStructureStatus: isCivicStructure() but not in a city!");
 
 		return;
@@ -571,7 +617,7 @@ String StructureObjectImplementation::getDebugStructureStatus() const {
 		if (getBaseMaintenanceRate() > 0) {
 			status << "WARNING: No maintenance task running on this structure";
 			error("getDebugStructureStatus: structureMaintenanceTask == nullptr");
-		} else if (getOwnerObjectID() != 0 && getCityRegion().get() == nullptr && !isTurret() && !isMinefield()) {
+		} else if (getOwnerObjectID() != 0 && getCityRegion().get() == nullptr && !isTurret() && !isMinefield() && !isScanner()) {
 			status << "WARNING: City object without a city!";
 			error("getDebugStructureStatus: City structure but not in a city!");
 		}
@@ -662,15 +708,17 @@ bool StructureObjectImplementation::isCampStructure() const {
 }
 
 void StructureObjectImplementation::addTemplateSkillMods(TangibleObject* targetObject) const {
-	if(!targetObject->isPlayerCreature())
+	if (targetObject == nullptr || !targetObject->isPlayerCreature()) {
 		return;
+	}
 
-	const SharedTangibleObjectTemplate* tano = dynamic_cast<SharedTangibleObjectTemplate*>(templateObject.get());
+	const SharedTangibleObjectTemplate* tanoTemplate = dynamic_cast<SharedTangibleObjectTemplate*>(templateObject.get());
 
-	if (tano == nullptr)
+	if (tanoTemplate == nullptr) {
 		return;
+	}
 
-	const auto mods = tano->getSkillMods();
+	const auto mods = tanoTemplate->getSkillMods();
 
 	for (int i = 0; i < mods->size(); ++i) {
 		const auto& entry = mods->elementAt(i);
@@ -682,15 +730,17 @@ void StructureObjectImplementation::addTemplateSkillMods(TangibleObject* targetO
 }
 
 void StructureObjectImplementation::removeTemplateSkillMods(TangibleObject* targetObject) const {
-	if(!targetObject->isPlayerCreature())
+	if (targetObject == nullptr || !targetObject->isPlayerCreature()) {
 		return;
+	}
 
-	const SharedTangibleObjectTemplate* tano = dynamic_cast<SharedTangibleObjectTemplate*>(templateObject.get());
+	const SharedTangibleObjectTemplate* tanoTemplate = dynamic_cast<SharedTangibleObjectTemplate*>(templateObject.get());
 
-	if (tano == nullptr)
+	if (tanoTemplate == nullptr) {
 		return;
+	}
 
-	const auto mods = tano->getSkillMods();
+	const auto mods = tanoTemplate->getSkillMods();
 
 	for (int i = 0; i < mods->size(); ++i) {
 		const auto& entry = mods->elementAt(i);
@@ -712,7 +762,7 @@ bool StructureObjectImplementation::isCivicStructure() const {
 }
 
 bool StructureObjectImplementation::isCityHall() {
-	return dynamic_cast<CityHallZoneComponent*>(getZoneComponent()) != nullptr;
+	return dynamic_cast<CityHallZoneComponent*>(getGroundZoneComponent()) != nullptr;
 }
 
 bool StructureObjectImplementation::isCommercialStructure() const {
@@ -764,9 +814,9 @@ bool StructureObjectImplementation::isOnAdminList(CreatureObject* player) const 
 
 	if (ghost != nullptr && ghost->isPrivileged())
 		return true;
-	else if (structurePermissionList.isOnPermissionList("ADMIN", player->getObjectID()))
+	else if (structurePermissionList.isOnPermissionList("ADMIN", player->getObjectID())) {
 		return true;
-	else {
+	} else {
 		ManagedReference<GuildObject*> guild = player->getGuildObject().get();
 
 		if (guild != nullptr && structurePermissionList.isOnPermissionList("ADMIN", guild->getObjectID()))

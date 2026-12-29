@@ -21,6 +21,13 @@
 #include "APIProxyObjectManager.h"
 #include "APIProxyGuildManager.h"
 #include "APIProxyConfigManager.h"
+#include "APIProxyStatisticsManager.h"
+
+// Workaround for googletest conflict
+// See https://github.com/Microsoft/cpprestsdk/blob/master/Release/include/cpprest/details/basic_types.h#L95
+#ifndef U
+#define U(x) _XPLATSTR(x)
+#endif
 
 using namespace server::web3;
 
@@ -90,10 +97,17 @@ void RESTServer::registerEndpoints() {
 		mObjectManagerProxy->handle(apiRequest);
 	}));
 
+	addEndpoint(RESTEndpoint("(?:PUT):/v1/object/(\\d+)/(\\w+)/(\\w+)/", {"oid", "class", "property"}, [this] (APIRequest& apiRequest) -> void {
+		mObjectManagerProxy->handle(apiRequest);
+	}));
+
 	addEndpoint(RESTEndpoint("(?:GET|POST|PUT):/v1/admin/config/(?:(.*)/|)", {"key"}, [this] (APIRequest& apiRequest) -> void {
 		mConfigManagerProxy->handle(apiRequest);
 	}));
 
+	addEndpoint(RESTEndpoint("(?:GET|PUT):/v1/admin/stats/", {}, [this] (APIRequest& apiRequest) -> void {
+		mStatisticsManager->handle(apiRequest);
+	}));
 
 	addEndpoint(RESTEndpoint("POST:/v1/admin/console/(\\w+)/", {"command"}, [this] (APIRequest& apiRequest) -> void {
 		StringBuffer buf;
@@ -272,6 +286,12 @@ void RESTServer::createProxies() {
 	if (mConfigManagerProxy == nullptr) {
 		throw OutOfMemoryError();
 	}
+
+	mStatisticsManager = new APIProxyStatisticsManager();
+
+	if (mStatisticsManager == nullptr) {
+		throw OutOfMemoryError();
+	}
 }
 
 void RESTServer::destroyProxies() {
@@ -298,6 +318,11 @@ void RESTServer::destroyProxies() {
 	if (mConfigManagerProxy != nullptr) {
 		delete mConfigManagerProxy;
 		mConfigManagerProxy = nullptr;
+	}
+
+	if (mStatisticsManager != nullptr) {
+		delete mStatisticsManager;
+		mStatisticsManager = nullptr;
 	}
 }
 

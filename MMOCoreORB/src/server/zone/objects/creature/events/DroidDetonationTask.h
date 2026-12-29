@@ -24,11 +24,11 @@ namespace creature {
 namespace events {
 
 class DroidDetonationTask : public Task, public Logger {
-
 private:
 	Reference<DroidDetonationModuleDataComponent*> module;
 	ManagedReference<CreatureObject*> player;
 	int detonationStep;
+
 public:
 	DroidDetonationTask(DroidDetonationModuleDataComponent* module, CreatureObject* player) : Task() {
 		this->module = module;
@@ -50,54 +50,66 @@ public:
 		Locker locker(droid);
 		Locker crossLocker(player, droid);
 
+		auto zone = droid->getLocalZone();
+
 		// Check if droid is spawned
-		if (droid->getLocalZone() == nullptr) {  // Not outdoors
+		if (zone == nullptr) {
 			ManagedReference<SceneObject*> parent = droid->getParent().get();
-			if (parent == nullptr || !parent->isCellObject()) { // Not indoors either
+
+			// Not indoors either
+			if (parent == nullptr || !parent->isCellObject()) {
 				droid->removePendingTask("droid_detonation");
 				return;
 			}
+
+			// Get the zone using recursion
+			zone = droid->getZone();
+		}
+
+		// If zone is still null, cancel the task and return
+		if (zone == nullptr) {
+			droid->removePendingTask("droid_detonation");
+			return;
 		}
 
 		if (droid->isDead() || droid->isIncapacitated()) {
 			module->stopCountDown();
-			droid->showFlyText("pet/droid_modules","detonation_disabled", 204, 0, 0);
+			droid->showFlyText("pet/droid_modules", "detonation_disabled", 204, 0, 0);
 			module->deactivate();
 			droid->removePendingTask("droid_detonation");
 			return;
 		}
 
 		// if droid gets incapped while started it will disable but be able to be restarted
-		switch(detonationStep) {
-			case 0:{
+		switch (detonationStep) {
+			case 0: {
 				// 3
-				droid->showFlyText("pet/droid_modules","countdown_3", 204, 0, 0);
+				droid->showFlyText("pet/droid_modules", "countdown_3", 204, 0, 0);
 				detonationStep = 1;
 				reschedule(1000);
 				break;
 			}
 			case 1: {
 				// 2
-				droid->showFlyText("pet/droid_modules","countdown_2", 204, 0, 0);
+				droid->showFlyText("pet/droid_modules", "countdown_2", 204, 0, 0);
 				detonationStep = 2;
 				reschedule(1000);
 				break;
 			}
-			case 2:{
+			case 2: {
 				// 1
-				droid->showFlyText("pet/droid_modules","countdown_1", 204, 0, 0);
+				droid->showFlyText("pet/droid_modules", "countdown_1", 204, 0, 0);
 				detonationStep = 3;
 				reschedule(1000);
 				break;
 			}
 			case 3: {
-				// BOOM
-				int areaDamage = module->calculateDamage(droid);
-				bool shouldGcwTef = false, shouldBhTef = false;
+				// Detonate Droid
+				bool shouldGcwCrackdownTef = false, shouldGcwTef = false, shouldBhTef = false;
 
 				// find all valid targets in 17 m range and hit them with the damage
-				CloseObjectsVector* vec = (CloseObjectsVector*) droid->getCloseObjects();
-				SortedVector<ManagedReference<QuadTreeEntry*> > closeObjects;
+				CloseObjectsVector* vec = (CloseObjectsVector*)droid->getCloseObjects();
+				SortedVector<ManagedReference<TreeEntry*>> closeObjects;
 
 				if (vec != nullptr) {
 					closeObjects.removeAll(vec->size(), 10);
@@ -106,10 +118,10 @@ public:
 #ifdef COV_DEBUG
 					droid->info("Null closeobjects vector in DroudDetonationTask::run", true);
 #endif
-					droid->getZone()->getInRangeObjects(droid->getWorldPositionX(), droid->getWorldPositionY(), 40, &closeObjects, true);
+					zone->getInRangeObjects(droid->getWorldPositionX(), droid->getWorldPositionZ(), droid->getWorldPositionY(), 40, &closeObjects, true);
 				}
 
-				PlayClientEffectLoc* explodeLoc = new PlayClientEffectLoc("clienteffect/combat_explosion_lair_large.cef", droid->getZone()->getZoneName(), droid->getPositionX(), droid->getPositionZ(), droid->getPositionY());
+				PlayClientEffectLoc* explodeLoc = new PlayClientEffectLoc("clienteffect/combat_explosion_lair_large.cef", zone->getZoneName(), droid->getPositionX(), droid->getPositionZ(), droid->getPositionY());
 				droid->broadcastMessage(explodeLoc, false);
 
 				crossLocker.release();
@@ -131,26 +143,29 @@ public:
 						continue;
 					}
 
-					if (player->isPlayerCreature() && object->getParentID() != 0 && player->getParentID() != object->getParentID()) {
+					uint64 tarParentID = object->getParentID();
+
+					if (player->isPlayerCreature() && tarParentID != 0 && player->getParentID() != tarParentID) {
 						Reference<CellObject*> targetCell = object->getParent().get().castTo<CellObject*>();
 
 						if (targetCell != nullptr) {
-							if (!object->isPlayerCreature()) {
-								auto perms = targetCell->getContainerPermissions();
-
-								if (!perms->hasInheritPermissionsFromParent()) {
-									if (targetCell->checkContainerPermission(player, ContainerPermissions::WALKIN))
-										continue;
-								}
-							}
-
 							ManagedReference<SceneObject*> parentSceneObject = targetCell->getParent().get();
 
 							if (parentSceneObject != nullptr) {
-								BuildingObject* buildingObject = parentSceneObject->asBuildingObject();
+								BuildingObject* building = parentSceneObject->asBuildingObject();
 
-								if (buildingObject != nullptr && !buildingObject->isAllowedEntry(player))
+								if (building != nullptr && !building->isAllowedEntry(player)) {
 									continue;
+								}
+							}
+
+							const ContainerPermissions* perms = targetCell->getContainerPermissions();
+
+							// This portion of the check is specific for locked dungeons doors since they do not inherit perms from parent
+							if (!perms->hasInheritPermissionsFromParent() && (player->getRootParent() == object->getRootParent())) {
+								if (!targetCell->checkContainerPermission(player, ContainerPermissions::WALKIN)) {
+									continue;
+								}
 							}
 						}
 					}
@@ -161,7 +176,7 @@ public:
 						// apply the damage to the target and send themessage
 						if (CollisionManager::checkLineOfSight(object, droid)) {
 							// apply the damage
-							float amount = CombatManager::instance()->doDroidDetonation(droid, creo, areaDamage);
+							float amount = CombatManager::instance()->doObjectDetonation(droid, creo, module->calculateDamage(droid));
 
 							if (amount > 0) {
 								if (creo->isPlayerCreature()) {
@@ -177,9 +192,8 @@ public:
 								tomaster.setDI((int)amount);
 								player->sendSystemMessage(tomaster);
 
-								CombatManager::instance()->checkForTefs(player, creo, &shouldGcwTef, &shouldBhTef);
+								CombatManager::instance()->checkForTefs(player, creo, &shouldGcwCrackdownTef, &shouldGcwTef, &shouldBhTef);
 							}
-
 						}
 					} catch (Exception& e) {
 						error(e.getMessage());
@@ -204,11 +218,11 @@ public:
 				}
 
 				// Update PvP TEF Duration
-				if (shouldGcwTef || shouldBhTef) {
+				if (shouldGcwCrackdownTef || shouldGcwTef || shouldBhTef) {
 					PlayerObject* ghost = player->getPlayerObject();
 
 					if (ghost != nullptr) {
-						ghost->updateLastPvpCombatActionTimestamp(shouldGcwTef, shouldBhTef);
+						ghost->updateLastCombatActionTimestamp(shouldGcwCrackdownTef, shouldGcwTef, shouldBhTef);
 					}
 				}
 
@@ -216,14 +230,13 @@ public:
 			}
 		}
 	}
-
 };
 
-} // events
-} // creature
-} // objects
-} // zone
-} // server
+} // namespace events
+} // namespace creature
+} // namespace objects
+} // namespace zone
+} // namespace server
 
 using namespace server::zone::objects::creature::events;
 

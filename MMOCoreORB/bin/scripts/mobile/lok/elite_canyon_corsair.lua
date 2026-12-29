@@ -2,6 +2,7 @@ elite_canyon_corsair = Creature:new {
 	objectName = "@mob/creature_names:elite_canyon_corsair",
 	socialGroup = "canyon_corsair",
 	faction = "canyon_corsair",
+	mobType = MOB_NPC,
 	level = 45,
 	chanceHit = 0.47,
 	damageMin = 370,
@@ -35,23 +36,22 @@ elite_canyon_corsair = Creature:new {
 	lootGroups = {
 		{
 			groups = {
-				{group = "junk", chance = 4000000},
-				{group = "tailor_components", chance = 1000000},
-				{group = "color_crystals", chance = 400000},
-				{group = "power_crystals", chance = 400000},
-				{group = "melee_two_handed", chance = 600000},
-				{group = "carbines", chance = 600000},
-				{group = "pistols", chance = 600000},
-				{group = "clothing_attachments", chance = 450000},
-				{group = "armor_attachments", chance = 450000},
-				{group = "canyon_corsair_common", chance = 1500000}
+				{group = "canyon_corsair_tier_2", chance = 10000000}
 			}
 		}
 	},
-	weapons = {"canyon_corsair_weapons"},
+
+	-- Primary and secondary weapon should be different types (rifle/carbine, carbine/pistol, rifle/unarmed, etc)
+	-- Unarmed should be put on secondary unless the mobile doesn't use weapons, in which case "unarmed" should be put primary and "none" as secondary
+	primaryWeapon = "canyon_corsair_weapons",
+	secondaryWeapon = "unarmed",
 	conversationTemplate = "",
 	reactionStf = "@npc_reaction/slang",
-	attacks = merge(swordsmanmaster,carbineermaster,tkamaster,brawlermaster,marksmanmaster)
+	
+	-- primaryAttacks and secondaryAttacks should be separate skill groups specific to the weapon type listed in primaryWeapon and secondaryWeapon
+	-- Use merge() to merge groups in creatureskills.lua together. If a weapon is set to "none", set the attacks variable to empty brackets
+	primaryAttacks = merge(swordsmanmaster,carbineermaster,tkamaster,brawlermaster,marksmanmaster),
+	secondaryAttacks = { }
 }
 
 CreatureTemplates:addCreatureTemplate(elite_canyon_corsair, "elite_canyon_corsair")

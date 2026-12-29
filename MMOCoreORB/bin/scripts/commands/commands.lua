@@ -15,7 +15,7 @@ end
 function DotEffect(t, dm, pl, h, p, c, s, d, pp, sp)
   return {
 	dotType = t,
-	defenderStateDefenseModifers = dm,
+	defenderStateDefenseModifiers = dm,
 	dotPool = pl,
 	dotDamageofHit = h,
 	dotPotency = p,
@@ -106,6 +106,7 @@ RunSlashCommandsFile("combatEscape.lua")
 RunSlashCommandsFile("combatModeCheck.lua")
 RunSlashCommandsFile("combatSpam.lua")
 RunSlashCommandsFile("combatTarget.lua")
+RunSlashCommandsFile("comm.lua")
 RunSlashCommandsFile("completeQuest.lua")
 RunSlashCommandsFile("conceal.lua")
 RunSlashCommandsFile("concealShot.lua")
@@ -499,6 +500,7 @@ RunSlashCommandsFile("petClearPatrolPoints.lua")
 RunSlashCommandsFile("petEmote.lua")
 RunSlashCommandsFile("petFeed.lua")
 RunSlashCommandsFile("petFollow.lua")
+RunSlashCommandsFile("petFormation.lua")
 RunSlashCommandsFile("petFriend.lua")
 RunSlashCommandsFile("petGetPatrolPoint.lua")
 RunSlashCommandsFile("petGroup.lua")

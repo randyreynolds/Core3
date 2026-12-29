@@ -9,6 +9,10 @@
 #include <utility>
 #include <mutex>
 
+#ifdef WITH_SWGREALMS_API
+#include "server/login/SWGRealmsAPI.h"
+#endif // WITH_SWGREALMS_API
+
 #include "server/zone/packets/charcreation/ClientCreateCharacterCallback.h"
 #include "server/zone/packets/charcreation/ClientCreateCharacterFailed.h"
 #include "server/zone/ZoneServer.h"
@@ -20,6 +24,7 @@
 #include "server/zone/managers/frs/FrsManager.h"
 #include "server/db/ServerDatabase.h"
 #include "server/chat/ChatManager.h"
+#include "server/zone/packets/chat/ChatRoomMessage.h"
 #include "server/zone/managers/objectcontroller/ObjectController.h"
 #include "server/zone/managers/combat/CombatManager.h"
 #include "server/zone/managers/skill/Performance.h"
@@ -109,10 +114,17 @@
 #include <sys/stat.h>
 #include "server/zone/objects/transaction/TransactionLog.h"
 #include "server/zone/objects/creature/commands/TransferItemMiscCommand.h"
+#include "templates/crcstringtable/CrcStringTable.h"
+#include "server/zone/objects/ship/PobShipObject.h"
+#include "server/zone/objects/ship/ai/ShipAiAgent.h"
+#include "server/zone/objects/tangible/deed/ship/ShipDeed.h"
+#include "server/zone/packets/object/transform/Transform.h"
 
-PlayerManagerImplementation::PlayerManagerImplementation(ZoneServer* zoneServer, ZoneProcessServer* impl,
-					bool trackOnlineUsers) : Logger("PlayerManager") {
+#include "server/zone/managers/statistics/StatisticsManager.h"
 
+// #define DEBUG_SPEED_HACK
+
+PlayerManagerImplementation::PlayerManagerImplementation(ZoneServer* zoneServer, ZoneProcessServer* impl, bool trackOnlineUsers) : Logger("PlayerManager") {
 	playerLoggerFilename = "log/player.log";
 	playerLoggerLines = ConfigManager::instance()->getMaxLogLines();
 	playerLogger.setLoggingName("PlayerLogger");
@@ -128,12 +140,16 @@ PlayerManagerImplementation::PlayerManagerImplementation(ZoneServer* zoneServer,
 	loadLuaConfig();
 	loadStartingLocations();
 	loadQuestInfo();
+	loadQuestCrcTable();
 	loadPermissionLevels();
 	loadXpBonusList();
+
+	onlinePlayersLogOnSessionChange = false;
 
 	setGlobalLogging(true);
 	setLogging(false);
 
+#ifndef WITH_SWGREALMS_API
 	if (ServerCore::truncateDatabases()) {
 		try {
 			const static String query = "TRUNCATE TABLE characters";
@@ -145,6 +161,7 @@ PlayerManagerImplementation::PlayerManagerImplementation(ZoneServer* zoneServer,
 			error(e.getMessage());
 		}
 	}
+#endif // !WITH_SWGREALMS_API
 
 	loadNameMap();
 
@@ -207,7 +224,7 @@ bool PlayerManagerImplementation::rescheduleOnlinePlayerLogTask(int logSecs) {
 
 	onlinePlayerLogTask->schedulePeriodic(0, logSecs * 1000);
 
-	info(true) << "Loging online players every " << logSecs << " seconds.";
+	info(true) << "Logging online players every " << logSecs << " seconds.";
 
 	return true;
 }
@@ -385,6 +402,26 @@ void PlayerManagerImplementation::loadQuestInfo() {
 	info(true) << "Loaded " << questInfo.size() << " quests.";
 }
 
+void PlayerManagerImplementation::loadQuestCrcTable() {
+	TemplateManager* templateManager = TemplateManager::instance();
+
+	IffStream* iffStream = templateManager->openIffFile("misc/quest_crc_string_table.iff");
+
+	if (iffStream == nullptr) {
+		info("quest_crc_string_table.iff could not be found.", true);
+		return;
+	}
+
+	CrcStringTable stringTable;
+	stringTable.readObject(iffStream);
+
+	delete iffStream;
+
+	questCrcTable = stringTable.getTableData();
+
+	info(true) << "Loaded " << questCrcTable.size() << " quests crc's.";
+}
+
 void PlayerManagerImplementation::loadPermissionLevels() {
 	try {
 		permissionLevelList = PermissionLevelList::instance();
@@ -411,6 +448,7 @@ void PlayerManagerImplementation::finalize() {
 void PlayerManagerImplementation::loadNameMap() {
 	info("loading character names");
 
+#ifndef WITH_SWGREALMS_API
 	try {
 		String query = "SELECT character_oid, firstname FROM characters where character_oid > 16777216 and galaxy_id = " + String::valueOf(server->getGalaxyID()) + " order by character_oid asc";
 
@@ -428,6 +466,15 @@ void PlayerManagerImplementation::loadNameMap() {
 	} catch (const Exception& e) {
 		fatal(e.getMessage());
 	}
+#else // WITH_SWGREALMS_API
+	auto swgRealmsAPI = SWGRealmsAPI::instance();
+	if (swgRealmsAPI != nullptr) {
+		String errorMessage;
+		if (!swgRealmsAPI->loadCharacterNamesBlocking(server->getGalaxyID(), *nameMap, errorMessage)) {
+			error("Failed to load character names via API: " + errorMessage);
+		}
+	}
+#endif // WITH_SWGREALMS_API
 
 	info(true) << "loaded " << nameMap->size() << " character names in memory";
 }
@@ -539,12 +586,17 @@ void PlayerManagerImplementation::writePlayerLog(PlayerObject* ghost, const Stri
 	if (ghost == nullptr)
 		return;
 
-	Reference<CreatureObject*> creature = ghost->getParent().get()->asCreatureObject();
+	auto parentSceneO = ghost->getParent().get();
 
-	if (creature == nullptr)
+	if (parentSceneO == nullptr || !parentSceneO->isCreatureObject())
 		return;
 
-	PlayerManagerImplementation::writePlayerLog(creature, ghost, msg, logLevelType);
+	CreatureObject* player = parentSceneO->asCreatureObject();
+
+	if (player == nullptr)
+		return;
+
+	PlayerManagerImplementation::writePlayerLog(player, ghost, msg, logLevelType);
 }
 
 void PlayerManagerImplementation::writePlayerLog(CreatureObject* creature, const String& msg, int logLevelType) {
@@ -568,6 +620,47 @@ int PlayerManagerImplementation::getPlayerQuestID(const String& name) {
 	}
 
 	return -1;
+}
+
+QuestTasks* PlayerManagerImplementation::getQuestTasks(const unsigned int questCrc) {
+	Locker locker(&questTaskMutex);
+
+	if (!questCrcTable.contains(questCrc)) {
+		error("QuestTasks with CRC 0x" + String::hexvalueOf(questCrc) + " not found.");
+		return nullptr;
+	} else {
+		if (!questTasksCache.contains(questCrc)) {
+			String questPath = "datatables/questtask/" + questCrcTable.get(questCrc) + ".iff";
+
+			TemplateManager* templateManager = TemplateManager::instance();
+
+			IffStream* iffStream = templateManager->openIffFile(questPath);
+
+			if (iffStream == nullptr) {
+				error("QuestTask at " + questPath + " cannot be found.");
+				return nullptr;
+			}
+
+			DataTableIff dtable;
+			dtable.readObject(iffStream);
+
+			delete iffStream;
+
+			QuestTasks* questTasks = new QuestTasks();
+			try {
+				questTasks->parseDataTable(dtable);
+
+				questTasksCache.put(questCrc, questTasks);
+			}
+			catch (UnknownDatatableException& e) {
+				error() << "Parsing of " << questPath << " - " << e.getMessage();
+				return nullptr;
+			}
+		}
+
+		Reference<QuestTasks*> questTasks = questTasksCache.get(questCrc);
+		return questTasks;
+	}
 }
 
 String PlayerManagerImplementation::getPlayerQuestParent(int questID) {
@@ -691,27 +784,6 @@ String PlayerManagerImplementation::getPlayerName(uint64 oid) {
 	return nameMap->get(oid);
 }
 
-bool PlayerManagerImplementation::checkExistentNameInDatabase(const String& name) {
-	if (name.isEmpty())
-		return false;
-
-	try {
-		String fname = name.toLowerCase();
-		Database::escapeString(fname);
-		String query = "SELECT * FROM characters WHERE lower(firstname) = \""
-				+ fname + "\"";
-
-		UniqueReference<ResultSet*> res(ServerDatabase::instance()->executeQuery(query));
-		bool nameExists = res->next();
-
-		return !nameExists;
-	} catch (DatabaseException& e) {
-		return false;
-	}
-
-	return false;
-}
-
 bool PlayerManagerImplementation::checkPlayerName(ClientCreateCharacterCallback* callback) {
 	auto client = callback->getClient();
 
@@ -778,7 +850,7 @@ bool PlayerManagerImplementation::checkPlayerName(ClientCreateCharacterCallback*
 	return true;
 }
 
-String PlayerManagerImplementation::setFirstName(CreatureObject* creature, const String& newFirstName) {
+String PlayerManagerImplementation::setFirstName(CreatureObject* creature, const String& newFirstName, bool skipVerify) {
     if (creature == nullptr)
 		return "nullptr creature specified";
 
@@ -798,34 +870,36 @@ String PlayerManagerImplementation::setFirstName(CreatureObject* creature, const
 
 	Locker locker(creature, ghost);
 
-	auto nameManager = processor->getNameManager();
+	if (!skipVerify) {
+		auto nameManager = processor->getNameManager();
 
-	int result = nameManager->validateName(newFirstName, creature->getSpecies());
+		int result = nameManager->validateName(newFirstName, creature->getSpecies());
 
-	switch (result) {
-	case NameManagerResult::ACCEPTED:
-		break;
-	case NameManagerResult::DECLINED_EMPTY:
-		return "First names may not be empty.";
-		break;
-	case NameManagerResult::DECLINED_RACE_INAPP:
-		return "That name is inappropriate for the player's species.";
-		break;
-	case NameManagerResult::DECLINED_PROFANE:
-		return "That name is profane.";
-		break;
-	case NameManagerResult::DECLINED_DEVELOPER:
-		return "That is a developer's name.";
-		break;
-	case NameManagerResult::DECLINED_FICT_RESERVED:
-		return "That name is a reserved fictional name.";
-		break;
-	case NameManagerResult::DECLINED_RESERVED:
-		return "That name is reserved.";
-		break;
-	case NameManagerResult::DECLINED_SYNTAX:
-		return "That name contains invalid syntax.";
-		break;
+		switch (result) {
+		case NameManagerResult::ACCEPTED:
+			break;
+		case NameManagerResult::DECLINED_EMPTY:
+			return "First names may not be empty.";
+			break;
+		case NameManagerResult::DECLINED_RACE_INAPP:
+			return "That name is inappropriate for the player's species.";
+			break;
+		case NameManagerResult::DECLINED_PROFANE:
+			return "That name is profane.";
+			break;
+		case NameManagerResult::DECLINED_DEVELOPER:
+			return "That is a developer's name.";
+			break;
+		case NameManagerResult::DECLINED_FICT_RESERVED:
+			return "That name is a reserved fictional name.";
+			break;
+		case NameManagerResult::DECLINED_RESERVED:
+			return "That name is reserved.";
+			break;
+		case NameManagerResult::DECLINED_SYNTAX:
+			return "That name contains invalid syntax.";
+			break;
+		}
 	}
 
 	String oldFirstName = creature->getFirstName();
@@ -851,6 +925,7 @@ String PlayerManagerImplementation::setFirstName(CreatureObject* creature, const
 	// Remove the old name from other people's friends lists
 	ghost->removeAllReverseFriends(oldFirstName);
 
+#ifndef WITH_SWGREALMS_API
 	// Update mysql characters table
 	String characterFirstName = creature->getFirstName();
 	Database::escapeString(characterFirstName);
@@ -872,6 +947,19 @@ String PlayerManagerImplementation::setFirstName(CreatureObject* creature, const
 			<< "' AND `galaxy_id` = '" << galaxyID << "'";
 
 	ServerDatabase::instance()->executeStatement(charQuery);
+#else // WITH_SWGREALMS_API
+	auto swgRealmsAPI = SWGRealmsAPI::instance();
+	String errorMessage;
+
+	if (!swgRealmsAPI->updateCharacterFirstNameBlocking(
+			creature->getObjectID(),
+			server->getGalaxyID(),
+			creature->getFirstName(),
+			errorMessage)) {
+		error("Failed to update character firstname: " + errorMessage);
+		return "API error: " + errorMessage;
+	}
+#endif // WITH_SWGREALMS_API
 
 	// Success, return empty string
 	return "";
@@ -933,10 +1021,11 @@ String PlayerManagerImplementation::setLastName(CreatureObject* creature, const 
 		updatePermissionName(creature, ghost->getAdminLevel());
 
 	// Update mysql characters table
+	int galaxyID = server->getGalaxyID();
+
+#ifndef WITH_SWGREALMS_API
 	String characterLastName = creature->getLastName();
 	Database::escapeString(characterLastName);
-
-	int galaxyID = server->getGalaxyID();
 
 	StringBuffer charDirtyQuery;
 	charDirtyQuery
@@ -953,95 +1042,122 @@ String PlayerManagerImplementation::setLastName(CreatureObject* creature, const 
 			<< "' AND `galaxy_id` = '" << galaxyID << "'";
 
 	ServerDatabase::instance()->executeStatement(charQuery);
+#else // WITH_SWGREALMS_API
+	auto swgRealmsAPI = SWGRealmsAPI::instance();
+	String errorMessage;
+
+	if (!swgRealmsAPI->updateCharacterSurNameBlocking(
+			creature->getObjectID(),
+			galaxyID,
+			creature->getLastName(),
+			errorMessage)) {
+		error("Failed to update character surname: " + errorMessage);
+		return "API error: " + errorMessage;
+	}
+#endif // WITH_SWGREALMS_API
 
 	// Success, return empty string
 	return "";
 }
 
 void PlayerManagerImplementation::createTutorialBuilding(CreatureObject* player) {
-	Zone* zone = server->getZone("tutorial");
+	auto zone = server->getZone("tutorial");
 
 	if (zone == nullptr) {
-		error("Character creation failed, tutorial zone disabled.");
+		error() << "Character creation failed, tutorial zone disabled.";
 		return;
 	}
 
-	Reference<TutorialBuildingObject*> tutorial = server->createObject(STRING_HASHCODE("object/building/general/newbie_hall.iff"), 1).castTo<TutorialBuildingObject*>();
+	Reference<TutorialBuildingObject*> tutorial = server->createObject(STRING_HASHCODE("object/building/general/newbie_hall.iff"), 0).castTo<TutorialBuildingObject*>();
 
 	if (tutorial == nullptr) {
-		error("Tutorial building creation failed.");
+		error() << "Character creation failed, unable to create player tutorial building.";
 		return;
 	}
 
-	Locker locker(tutorial);
+	Locker tutClocker(tutorial, player);
 
 	tutorial->createCellObjects();
 	tutorial->setPublicStructure(true);
 	tutorial->setTutorialOwnerID(player->getObjectID());
 
 	tutorial->initializePosition(System::random(5000), 0, System::random(5000));
-	zone->transferObject(tutorial, -1, true);
 
-	locker.release();
+	if (!zone->transferObject(tutorial, -1)) {
+		tutorial->destroyObjectFromWorld(true);
 
-	SceneObject* cellTut = tutorial->getCell(11);
-
-	SceneObject* cellTutPlayer = tutorial->getCell(1);
-
-	player->initializePosition(0, 0, -3);
-
-	cellTutPlayer->transferObject(player, -1);
-	PlayerObject* ghost = player->getPlayerObject();
-	ghost->setSavedTerrainName(zone->getZoneName());
-	ghost->setSavedParentID(cellTutPlayer->getObjectID());
-
-	tutorial->updateToDatabase();
-}
-
-void PlayerManagerImplementation::createSkippedTutorialBuilding(CreatureObject* player) {
-	Zone* zone = server->getZone("tutorial");
-
-	if (zone == nullptr) {
-		error("Character creation failed, tutorial zone disabled.");
 		return;
 	}
 
+	player->initializePosition(0, 0, -3);
 
-	Reference<BuildingObject*> tutorial = server->createObject(STRING_HASHCODE("object/building/general/newbie_hall_skipped.iff"), 1).castTo<BuildingObject*>();
+	SceneObject* tutorialCell = tutorial->getCell(1);
 
-	Locker locker(tutorial);
+	if (tutorialCell == nullptr) {
+		tutorial->destroyObjectFromWorld(true);
 
-	tutorial->createCellObjects();
-	tutorial->initializePosition(System::random(5000), 0, System::random(5000));
-	zone->transferObject(tutorial, -1, true);
+		return;
+	}
 
-	locker.release();
+	tutClocker.release();
 
-	Reference<SceneObject*> travelTutorialTerminal = server->createObject(STRING_HASHCODE("object/tangible/terminal/terminal_travel_tutorial.iff"), 1);
+	auto ghost = player->getPlayerObject();
 
-	SceneObject* cellTut = tutorial->getCell(1);
+	if (ghost != nullptr) {
+		ghost->setTutorialParticpant();
+	}
 
-	Locker locker2(travelTutorialTerminal);
+	uint64 cellID = tutorialCell->getObjectID();
 
-	cellTut->transferObject(travelTutorialTerminal, -1);
+	player->switchZone("tutorial", 0, 0, -3, cellID);
 
-	travelTutorialTerminal->initializePosition(27.0f, -3.5f, -168.0f);
+	player->updateToDatabase();
+}
 
-	player->initializePosition(27.0f, -3.5f, -165.0f);
-	cellTut->transferObject(player, -1);
-	PlayerObject* ghost = player->getPlayerObject();
-	ghost->setSavedTerrainName(zone->getZoneName());
-	ghost->setSavedParentID(cellTut->getObjectID());
+void PlayerManagerImplementation::insertIntoSkippedTutorialBuilding(CreatureObject* player) {
+	auto zone = server->getZone("tutorial");
 
-	tutorial->updateToDatabase();
+	if (zone == nullptr) {
+		error() << "Character creation failed, tutorial zone disabled.";
+		return;
+	}
+
+	auto planetManager = zone->getPlanetManager();
+
+	if (planetManager == nullptr) {
+		return;
+	}
+
+	auto skippedTutorial = planetManager->getSkippedTutorialBuilding();
+
+	if (skippedTutorial == nullptr) {
+		error() << "Character creation failed, skipped tutorial building is null.";
+		return;
+	}
+
+	auto tutorialCell = skippedTutorial->getCell(1);
+
+	if (tutorialCell == nullptr) {
+		error() << "Character creation failed, skipped tutorial starting cell is null.";
+		return;
+	}
+
+	Coordinate position(27.5f, -4.2f, -159.2f);
+	position.randomizePosition(5.f, 0.5f);
+
+	uint64 cellID = tutorialCell->getObjectID();
+
+	player->switchZone("tutorial", position.getPositionX(), position.getPositionZ(), position.getPositionY(), cellID);
+
+	player->updateToDatabase();
 }
 
 uint8 PlayerManagerImplementation::calculateIncapacitationTimer(CreatureObject* playerCreature, int condition) {
 	// Switch the sign of the value
 	int value = -condition;
 
-	if (value < 0)
-		return 0;
+	if (value < 5)
+		return 5;
 
 	int recoveryTime = (value / 5); // In seconds - 3 seconds is recoveryEvent timer
 
@@ -1057,10 +1173,11 @@ uint8 PlayerManagerImplementation::calculateIncapacitationTimer(CreatureObject* 
 
 			recoveryTime = round(recoveryTime * ((100.0f - percent) / 100.0f));
 
-            StringIdChatParameter message("combat_effects", "incap_recovery");
-            message.setDI(recoveryTime);
-            playerCreature->sendSystemMessage(message); // Incapacitation recovery time reduced by %DI%.
+			StringIdChatParameter message("combat_effects", "incap_recovery");
+			message.setDI(recoveryTime);
+			playerCreature->sendSystemMessage(message); // Incapacitation recovery time reduced by %DI%.
 
+			Locker buffLock(buff, playerCreature);
 			playerCreature->removeBuff(buff);
 		}
 	}
@@ -1074,7 +1191,7 @@ int PlayerManagerImplementation::notifyDestruction(TangibleObject* destructor, T
 	if (!destructedObject->isPlayerCreature())
 		return 1;
 
-	CreatureObject* playerCreature = cast<CreatureObject*>( destructedObject);
+	CreatureObject* playerCreature = cast<CreatureObject*>(destructedObject);
 
 	if ((playerCreature->isIncapacitated() && !(playerCreature->isFeigningDeath())) || playerCreature->isDead())
 		return 1;
@@ -1097,16 +1214,19 @@ int PlayerManagerImplementation::notifyDestruction(TangibleObject* destructor, T
 		destructor->removeDefender(destructedObject);
 	}
 
-	if ((destructor->isKiller() && isDefender) || ghost->getIncapacitationCounter() >= 3) {
+	if (defenderList->size() == 0) {
+		destructor->clearCombatState(false);
+	}
+
+	if (ghost->getIncapacitationCounter() >= 3) {
 		killPlayer(destructor, playerCreature, 0, isCombatAction);
 	} else {
-
-		playerCreature->setPosture(CreaturePosture::INCAPACITATED, !isCombatAction, !isCombatAction);
+		playerCreature->setPosture(CreaturePosture::INCAPACITATED, true, true);
+		playerCreature->clearCombatState(false);
 		playerCreature->clearState(CreatureState::FEIGNDEATH); // We got incapped for real - Remove the state so we can be DB'd
 
-
 		uint8 incapTime = calculateIncapacitationTimer(playerCreature, condition);
-		playerCreature->setCountdownTimer((uint32) incapTime, true);
+		playerCreature->setIncapacitationTimer((uint32) incapTime, true);
 
 		Reference<Task*> oldTask = playerCreature->getPendingTask("incapacitationRecovery");
 
@@ -1169,16 +1289,83 @@ int PlayerManagerImplementation::notifyDestruction(TangibleObject* destructor, T
 		}
 	}
 
+	if (playerCreature->isWatching()) {
+		uint64 watchID = playerCreature->getWatchToID();
+		stopWatch(playerCreature, watchID, false);
+	} else if (playerCreature->isListening()) {
+		uint64 listenID = playerCreature->getListenID();
+		stopListen(playerCreature, listenID, false);
+	}
+
+	ThreatMap* destructorThreatMap = destructor->getThreatMap();
+
+	if (destructorThreatMap != nullptr) {
+		for (int i = 0; i < destructorThreatMap->size(); i++) {
+			TangibleObject* destructedTano = destructorThreatMap->elementAt(i).getKey();
+
+			if (destructedTano == destructedObject) {
+				destructorThreatMap->remove(i);
+			}
+		}
+	}
+
 	return 0;
 }
 
 void PlayerManagerImplementation::killPlayer(TangibleObject* attacker, CreatureObject* player, int typeofdeath, bool isCombatAction) {
+	if (player == nullptr) {
+		error() << __FILE__ << ":" << __FUNCTION__ << "()" << " player is nullptr";
+		return;
+	}
+
 	StringIdChatParameter stringId;
+
+	if (!attacker->isPlayerCreature() || !CombatManager::instance()->areInDuel(attacker->asCreatureObject(), player)) {
+		TransactionLog trx(attacker, player, TrxCode::PLAYERDIED);
+		trx.addState("isCombatAction", isCombatAction);
+		trx.addState("typeofdeath", typeofdeath);
+		trx.addState("attackerFaction", attacker->getFaction());
+		trx.addState("attackerIsPlayerCreature", attacker->isPlayerCreature());
+		trx.addState("attackerIsPet", attacker->isPet());
+		trx.addState("playerFaction", player->getFaction());
+		trx.addState("playerIsRidingMount", player->isRidingMount());
+		trx.addState("playerPosture", CreaturePosture::postureToString(player->getPosture()));
+
+		auto ghost = player->getPlayerObject();
+
+		if (ghost != nullptr) {
+			trx.addState("playerCloningFacilityID", ghost->getCloningFacility());
+			trx.addState("playerIsJedi", ghost->isJedi());
+			trx.addState("playerIsLightJedi", ghost->isJediLight());
+			trx.addState("playerIsDarkJedi", ghost->isJediDark());
+			trx.addState("playerPvpRating", ghost->getPvpRating());
+		}
+
+		if (attacker->isPlayerCreature()) {
+			CreatureObject* attackerCreo = attacker->asCreatureObject();
+
+			if (attackerCreo != nullptr) {
+				trx.addState("attackerIsHuntingPlayer", attackerCreo->hasBountyMissionFor(player));
+				trx.addState("playerIsHuntingAttacker", player->hasBountyMissionFor(attackerCreo));
+
+				auto attackerGhost = attackerCreo->getPlayerObject();
+
+				if (attackerGhost != nullptr) {
+					trx.addState("attackerIsJedi", attackerGhost->isJedi());
+					trx.addState("attackerIsLightJedi", attackerGhost->isJediLight());
+					trx.addState("attackerIsDarkJedi", attackerGhost->isJediDark());
+					trx.addState("attackerPvpRating", attackerGhost->getPvpRating());
+				}
+			}
+		}
+	}
 
 	if (player->isRidingMount()) {
 		player->updateCooldownTimer("mount_dismount", 0);
 		player->executeObjectControllerAction(STRING_HASHCODE("dismount"));
 	}
+
+	player->clearCombatState(true);
 
 	player->clearDots();
 
@@ -1197,8 +1384,8 @@ void PlayerManagerImplementation::killPlayer(TangibleObject* attacker, CreatureO
 
 	if (ghost != nullptr) {
 		ghost->resetIncapacitationTimes();
-		if (ghost->hasPvpTef()) {
-			ghost->schedulePvpTefRemovalTask(true, true);
+		if (ghost->hasTef()) {
+			ghost->schedulePvpTefRemovalTask(true, true, true);
 		}
 	}
 
@@ -1248,6 +1435,96 @@ void PlayerManagerImplementation::killPlayer(TangibleObject* attacker, CreatureO
 		}
 	}
 
+	if (ConfigManager::instance()->isPvpBroadcastChannelEnabled() && attacker->isPlayerCreature() && ghost != nullptr) {
+		ZoneServer* zoneServer = player->getZoneServer();
+
+		if (zoneServer != nullptr) {
+			ChatManager* chatManager = zoneServer->getChatManager();
+			CreatureObject* attackerCreature = attacker->asCreatureObject();
+
+			if (chatManager != nullptr && attackerCreature != nullptr) {
+				StringBuffer broadcastMsg;
+				String rebelMsg = "\r\\#33CCFFRebel Insurgent";
+				String imperialMsg = "\r\\#FF0000Imperial Agent";
+				String lightMsg = "\r\\#33CCFFLight Jedi";
+				String darkMsg = "\r\\#FF0000Dark Jedi";
+
+				bool areInDuel = CombatManager::instance()->areInDuel(attackerCreature, player);
+
+				// Destructed player
+				String playerName = player->getFirstName();
+				String playerJedi = "";
+				String playerFactionMsg = "";
+
+				if (ghost->getJediState() >= 4) {
+					bool light = ghost->isJediLight();
+
+					if (light)
+						playerJedi = lightMsg;
+					else
+						playerJedi = darkMsg;
+				} else {
+					uint32 playerFaction = player->getFaction();
+
+					if (playerFaction == Factions::FACTIONREBEL)
+						playerFactionMsg = rebelMsg;
+					else if(playerFaction == Factions::FACTIONIMPERIAL)
+						playerFactionMsg = imperialMsg;
+				}
+
+				// Attacker
+				String attackerName = attackerCreature->getFirstName();
+				String attackerJedi = "";
+				String attackerFactionMsg = "";
+
+				PlayerObject* attackerGhost = attackerCreature->getPlayerObject();
+
+				if (attackerGhost != nullptr && attackerGhost->isJedi()) {
+					bool light = attackerGhost->isJediLight();
+
+					if (light)
+						attackerJedi = lightMsg;
+					else
+						attackerJedi = darkMsg;
+				} else {
+					uint32 attackerFaction = attackerCreature->getFaction();
+
+					if (attackerFaction == Factions::FACTIONREBEL)
+						attackerFactionMsg = rebelMsg;
+					else if(attackerFaction == Factions::FACTIONIMPERIAL)
+						attackerFactionMsg = imperialMsg;
+				}
+
+				bool attackerIsHunting = attackerCreature->hasBountyMissionFor(player);
+				bool playerIsHunting = player->hasBountyMissionFor(attackerCreature);
+
+				String type = areInDuel ? "in a duel." : "in GCW combat.";
+
+				if (!areInDuel) {
+					if (attackerIsHunting) {
+						type = "fulfilling their Bounty Mission.";
+					} else if (playerIsHunting) {
+						type = "failing their attempt to collect a bounty.";
+					}
+				}
+
+				broadcastMsg << attackerFactionMsg << attackerJedi << " " << attackerName << "\r\\#FFFFFF";
+				broadcastMsg << " has bested " << playerFactionMsg << playerJedi << " " << playerName << "\r\\#FFFFFF " << type;
+
+				UnicodeString message(broadcastMsg.toString());
+				UnicodeString formattedMsg(chatManager->formatMessage(message));
+
+				ManagedReference<ChatRoom*> pvpBroadcastRoom = chatManager->getPvpBroadcastRoom();
+
+				if (pvpBroadcastRoom != nullptr) {
+					BaseMessage* msg = new ChatRoomMessage("", server->getGalaxyName(), formattedMsg, pvpBroadcastRoom->getRoomID());
+
+					pvpBroadcastRoom->broadcastMessage(msg);
+				}
+			}
+		}
+	}
+
 	CombatManager::instance()->freeDuelList(player, false);
 
 	if (attacker->isPlayerCreature()) {
@@ -1267,6 +1544,26 @@ void PlayerManagerImplementation::killPlayer(TangibleObject* attacker, CreatureO
 		}, "PvpDeathRatingUpdateLambda");
 	}
 
+	if (player->isGrouped()) {
+		ManagedReference<GroupObject*> group = player->getGroup();
+
+		if (group != nullptr) {
+			StringIdChatParameter stringId;
+			stringId.setStringId("group", "notify_death"); // [GROUP] %TU has died.
+
+			stringId.setTU(player->getDisplayedName());
+
+			for (int i = 0; i < group->getGroupSize(); i++) {
+				ManagedReference<CreatureObject*> groupMember = group->getGroupMember(i);
+
+				if (groupMember == nullptr || !groupMember->isPlayerCreature())
+					continue;
+
+				groupMember->sendSystemMessage(stringId);
+			}
+		}
+	}
+
 	threatMap->removeAll(true);
 
 	player->dropFromDefenderLists();
@@ -1276,81 +1573,100 @@ void PlayerManagerImplementation::killPlayer(TangibleObject* attacker, CreatureO
 }
 
 void PlayerManagerImplementation::sendActivateCloneRequest(CreatureObject* player, int typeofdeath) {
-	Zone* zone = player->getZone();
-
-	if (zone == nullptr)
+	if (player == nullptr) {
+		error() << "Player is null in sendActivateCloneRequest";
 		return;
+	}
 
 	PlayerObject* ghost = player->getPlayerObject();
 
 	if (ghost == nullptr)
 		return;
 
+	Zone* zone = player->getZone();
+
+	if (zone == nullptr)
+		return;
+
+	Vector3 playerPos = player->getWorldPosition();
+
+	// Handle players death in space
+	if (zone->isSpaceZone()) {
+		auto launchZoneName = ghost->getSpaceLaunchZone();
+
+		zone = server->getZone(launchZoneName);
+
+		if (zone == nullptr || zone->isSpaceZone())
+			return;
+
+		playerPos = ghost->getSpaceLaunchLocation();
+	}
+
 	ghost->removeSuiBoxType(SuiWindowType::CLONE_REQUEST);
 
 	ManagedReference<SuiListBox*> cloneMenu = new SuiListBox(player, SuiWindowType::CLONE_REQUEST);
-	cloneMenu->setCallback(new CloningRequestSuiCallback(player->getZoneServer(), typeofdeath));
+
+	if (cloneMenu == nullptr)
+		return;
+
+	cloneMenu->setCallback(new CloningRequestSuiCallback(server, typeofdeath));
 	cloneMenu->setPromptTitle("@base_player:revive_title");
 
 	uint64 preDesignatedFacilityOid = ghost->getCloningFacility();
+
 	ManagedReference<SceneObject*> preDesignatedFacility = server->getObject(preDesignatedFacilityOid);
 	String predesignatedName = "None";
 
 	//Get the name of the pre-designated facility
 	if (preDesignatedFacility != nullptr) {
-		ManagedReference<CityRegion*> cr = preDesignatedFacility->getCityRegion().get();
+		ManagedReference<CityRegion*> cityRegion = preDesignatedFacility->getCityRegion().get();
 
 		if (preDesignatedFacility->getZone() != zone) {
 			predesignatedName = "off-planet (unavailable)";
-		} else if (cr != nullptr) {
-			predesignatedName = cr->getRegionDisplayedName();
+		} else if (cityRegion != nullptr) {
+			predesignatedName = cityRegion->getRegionDisplayedName();
 		} else {
 			predesignatedName = preDesignatedFacility->getDisplayedName();
 		}
 	}
 
-	SortedVector<ManagedReference<SceneObject*> > locations = zone->getPlanetaryObjectList("cloningfacility");
-
-	ManagedReference<SceneObject*> closestCloning = zone->getNearestPlanetaryObject(player, "cloningfacility");
-	if (closestCloning == nullptr) {
-		warning("nearest cloning facility for player is nullptr");
-		return;
-	}
+	ManagedReference<SceneObject*> closestCloning = nullptr;
 	String closestName = "None";
 
-	//Check if player is city banned where the closest facility is or if it's not a valid cloner
-	if (!isValidClosestCloner(player, closestCloning)) {
-		int distance = 50000;
-		for (int j = 0; j < locations.size(); j++) {
-			ManagedReference<SceneObject*> location = locations.get(j);
+	SortedVector<ManagedReference<SceneObject*> > locations = zone->getPlanetaryObjectList("cloningfacility");
 
-			if (!isValidClosestCloner(player, location))
-				continue;
+	int checkDistanceSq = 16000 * 16000;
 
-			ManagedReference<CityRegion*> cr = location->getCityRegion().get();
+	for (int j = 0; j < locations.size(); j++) {
+		ManagedReference<SceneObject*> location = locations.get(j);
 
-			String name = "";
+		if (location == nullptr)
+			continue;
 
-			if (cr != nullptr) {
-				name = cr->getRegionDisplayedName();
-			} else {
-				name = location->getDisplayedName();
-			}
+		ManagedReference<CityRegion*> clonerCityRegion = location->getCityRegion().get();
 
-			if (location->getDistanceTo(player) < distance) {
-				distance = location->getDistanceTo(player);
-				closestName = name;
-				closestCloning = location;
-			}
+		if (!isValidClosestCloner(player, location, clonerCityRegion))
+			continue;
+
+		String name = "";
+
+		if (clonerCityRegion != nullptr) {
+			name = clonerCityRegion->getRegionDisplayedName();
+		} else {
+			name = location->getDisplayedName();
 		}
 
-	} else {
-		ManagedReference<CityRegion*> cr = closestCloning->getCityRegion().get();
+		Vector3 clonerLocation = location->getWorldPosition();
+		int distanceSq = clonerLocation.squaredDistanceTo(playerPos);
 
-		if (cr != nullptr)
-			closestName = cr->getRegionDisplayedName();
-		else
-			closestName = closestCloning->getDisplayedName();
+		if (distanceSq < checkDistanceSq) {
+			// Update distance to closest cloner to check against
+			checkDistanceSq = distanceSq;
+
+			// Store name and cloner object
+			closestName = name;
+			closestCloning = location;
+		}
 	}
 
 	StringBuffer promptText;
@@ -1385,7 +1701,7 @@ void PlayerManagerImplementation::sendActivateCloneRequest(CreatureObject* playe
 				(cbot->getFacilityType() == CloningBuildingObjectTemplate::DARK_JEDI_ONLY && player->hasSkill("force_rank_dark_novice"))) {
 			FrsManager* frsManager = server->getFrsManager();
 
-			if (frsManager->isFrsEnabled()) {
+			if (frsManager != nullptr && frsManager->isFrsEnabled()) {
 				String name = "Jedi Enclave (" + String::valueOf((int)loc->getWorldPositionX()) + ", " + String::valueOf((int)loc->getWorldPositionY()) + ")";
 				cloneMenu->addMenuItem(name, loc->getObjectID());
 			}
@@ -1396,13 +1712,11 @@ void PlayerManagerImplementation::sendActivateCloneRequest(CreatureObject* playe
 	player->sendMessage(cloneMenu->generateMessage());
 }
 
-bool PlayerManagerImplementation::isValidClosestCloner(CreatureObject* player, SceneObject* cloner) {
-	if (cloner == nullptr)
+bool PlayerManagerImplementation::isValidClosestCloner(CreatureObject* player, SceneObject* cloner, CityRegion* cityRegion) {
+	if (player == nullptr || cloner == nullptr)
 		return false;
 
-	ManagedReference<CityRegion*> cr = cloner->getCityRegion().get();
-
-	if (cr != nullptr && cr->isBanned(player->getObjectID()))
+	if (cityRegion != nullptr && cityRegion->isBanned(player->getObjectID()))
 		return false;
 
 	CloningBuildingObjectTemplate* cbot = cast<CloningBuildingObjectTemplate*>(cloner->getObjectTemplate());
@@ -1436,7 +1750,6 @@ void PlayerManagerImplementation::sendPlayerToCloner(CreatureObject* player, uin
 		error("The player to be cloned is null");
 		return;
 	}
-
 
 	CloningBuildingObjectTemplate* cbot = cast<CloningBuildingObjectTemplate*>(cloner->getObjectTemplate());
 
@@ -1478,6 +1791,23 @@ void PlayerManagerImplementation::sendPlayerToCloner(CreatureObject* player, uin
 
 	Zone* zone = player->getZone();
 
+	if (zone == nullptr) {
+		error() << player->getDisplayedName() << " ID: " << player->getObjectID() << " - Failed to activate clone due to null zone. Chosen Cloning Facility ID: " << cloner->getObjectID();
+		return;
+	}
+
+	// Handle players death in space
+	if (zone->isSpaceZone()) {
+		auto launchZoneName = ghost->getSpaceLaunchZone();
+
+		zone = server->getZone(launchZoneName);
+
+		if (zone == nullptr || zone->isSpaceZone()) {
+			error() << player->getDisplayedName() << " ID: " << player->getObjectID() << " - Failed to activate clone on Ground Zone. Chosen Cloning Facility ID: " << cloner->getObjectID();
+			return;
+		}
+	}
+
 	ghost->setCloning(true);
 
 	if (cellID == 0)
@@ -1495,8 +1825,13 @@ void PlayerManagerImplementation::sendPlayerToCloner(CreatureObject* player, uin
 		player->addShockWounds(100, true);
 	}
 
-	if (player->getFactionStatus() != FactionStatus::ONLEAVE && cbot->getFacilityType() != CloningBuildingObjectTemplate::FACTION_IMPERIAL && cbot->getFacilityType() != CloningBuildingObjectTemplate::FACTION_REBEL && !player->hasSkill("force_title_jedi_rank_03"))
-		player->setFactionStatus(FactionStatus::ONLEAVE);
+	if (ConfigManager::instance()->useCovertOvertSystem()) {
+		if ((player->getFactionStatus() == FactionStatus::OVERT) && !player->hasSkill("force_rank_light_novice") && !player->hasSkill("force_rank_dark_novice") && (cbot->getFacilityType() != CloningBuildingObjectTemplate::FACTION_IMPERIAL) && (cbot->getFacilityType() != CloningBuildingObjectTemplate::FACTION_REBEL))
+			player->setFactionStatus(FactionStatus::COVERT);
+	} else {
+		if (player->getFactionStatus() != FactionStatus::ONLEAVE && cbot->getFacilityType() != CloningBuildingObjectTemplate::FACTION_IMPERIAL && cbot->getFacilityType() != CloningBuildingObjectTemplate::FACTION_REBEL && !player->hasSkill("force_title_jedi_rank_03"))
+			player->setFactionStatus(FactionStatus::ONLEAVE);
+	}
 
 	SortedVector<ManagedReference<SceneObject*> > insurableItems = getInsurableItems(player, false);
 
@@ -1542,7 +1877,10 @@ void PlayerManagerImplementation::sendPlayerToCloner(CreatureObject* player, uin
 
 	}
 
-
+	if (ConfigManager::instance()->getBool("Core3.PlayerManager.WipeFillingOnClone", false)) {
+		ghost->setFoodFilling(0);
+		ghost->setDrinkFilling(0);
+	}
 
 	Reference<Task*> task = new PlayerIncapacitationRecoverTask(player, true);
 	task->schedule(3 * 1000);
@@ -1596,10 +1934,7 @@ void PlayerManagerImplementation::ejectPlayerFromBuilding(CreatureObject* player
 	}
 }
 
-
-
-void PlayerManagerImplementation::disseminateExperience(TangibleObject* destructedObject, ThreatMap* threatMap,
-		SynchronizedVector<ManagedReference<CreatureObject*> >* spawnedCreatures,Zone* lairZone) {
+void PlayerManagerImplementation::disseminateExperience(TangibleObject* destructedObject, ThreatMap* threatMap, SynchronizedVector<ManagedReference<CreatureObject*> >* spawnedCreatures,Zone* lairZone) {
 	uint32 totalDamage = threatMap->getTotalDamage();
 
 	if (totalDamage == 0) {
@@ -1611,14 +1946,16 @@ void PlayerManagerImplementation::disseminateExperience(TangibleObject* destruct
 	slExperience.setAllowOverwriteInsertPlan();
 	slExperience.setNullValue(0);
 
-
 	float gcwBonus = 1.0f;
 	uint32 winningFaction = -1;
 	int baseXp = 0;
+
 	Zone* zone = lairZone;
-	if (zone==nullptr) {
+
+	if (zone == nullptr) {
 		zone = destructedObject->getZone();
 	}
+
 	if (zone != nullptr) {
 		GCWManager* gcwMan = zone->getGCWManager();
 
@@ -1654,23 +1991,73 @@ void PlayerManagerImplementation::disseminateExperience(TangibleObject* destruct
 			baseXp = ai->getBaseXp();
 	}
 
+	Vector<uint64> playerList;
+
+	for (int i = 0; i < threatMap->size(); ++i) {
+		TangibleObject* attacker = threatMap->elementAt(i).getKey();
+
+		if (attacker == nullptr)
+			continue;
+
+		if (attacker->isPet()) {
+			CreatureObject* attackerCreo = attacker->asCreatureObject();
+
+			if (attackerCreo == nullptr)
+				continue;
+
+			CreatureObject* owner = attackerCreo->getLinkedCreature().get();
+
+			if (owner == nullptr)
+				continue;
+
+			uint64 attackerID = owner->getObjectID();
+
+			if (!playerList.contains(attackerID))
+				playerList.add(attackerID);
+		} else {
+			if (!attacker->isPlayerCreature())
+				continue;
+
+			uint64 attackerID = attacker->getObjectID();
+
+			if (!playerList.contains(attackerID))
+				playerList.add(attackerID);
+		}
+	}
+
+	int playerHitCount = playerList.size();
+
 	for (int i = 0; i < threatMap->size(); ++i) {
 		ThreatMapEntry* entry = &threatMap->elementAt(i).getValue();
-		CreatureObject* attacker = threatMap->elementAt(i).getKey();
+		TangibleObject* attacker = threatMap->elementAt(i).getKey();
 
 		if (entry == nullptr || attacker == nullptr) {
 			continue;
 		}
 
 		if (attacker->isPet()) {
-			PetControlDevice* pcd = attacker->getControlDevice().get().castTo<PetControlDevice*>();
+			if (!attacker->isCreatureObject()) {
+				continue;
+			}
+
+			if (destructedObject->isAiAgent() && destructedObject->asAiAgent()->isEventMob())
+				continue;
+
+			CreatureObject* attackerCreo = attacker->asCreatureObject();
+
+			if (attackerCreo == nullptr) {
+				continue;
+			}
+
+			PetControlDevice* pcd = attackerCreo->getControlDevice().get().castTo<PetControlDevice*>();
 
 			// only creature pets will award exp, so discard anything else
 			if (pcd == nullptr || pcd->getPetType() != PetManager::CREATUREPET) {
 				continue;
 			}
 
-			CreatureObject* owner = attacker->getLinkedCreature().get();
+			CreatureObject* owner = attackerCreo->getLinkedCreature().get();
+
 			if (owner == nullptr || !owner->isPlayerCreature()) {
 				continue;
 			}
@@ -1678,9 +2065,20 @@ void PlayerManagerImplementation::disseminateExperience(TangibleObject* destruct
 			Locker crossLocker(owner, destructedObject);
 
 			PlayerObject* ownerGhost = owner->getPlayerObject();
+
 			if (ownerGhost == nullptr || !owner->hasSkill("outdoors_creaturehandler_novice") || !destructedObject->isInRange(owner, 80)) {
 				continue;
 			}
+
+			TransactionLog trx(owner, destructedObject, TrxCode::COMBATSTATS, attackerCreo);
+			trx.addState("combatIsPet", true);
+			trx.addState("combatTotalDamage", entry->getTotalDamage());
+			trx.addState("combatTotalNonAggroDamage", entry->getNonAggroDamage());
+			trx.addState("combatTotalHeal", entry->getHeal());
+			trx.addState("combatTotalSeconds", entry->getDurationSeconds());
+			trx.addState("combatDPS", entry->getDPS());
+			trx.addState("combatPlayerLevel", calculatePlayerLevel(owner));
+			trx.addState("combatPetLevel", calculatePlayerLevel(attackerCreo));
 
 			int totalPets = 1;
 
@@ -1708,56 +2106,90 @@ void PlayerManagerImplementation::disseminateExperience(TangibleObject* destruct
 				xpAmount = Math::min(xpAmount, (float)attacker->getLevel() * 50.f);
 				xpAmount /= totalPets;
 
-				if (winningFaction == attacker->getFaction())
+				if (winningFaction != Factions::FACTIONNEUTRAL && winningFaction == attacker->getFaction())
 					xpAmount *= gcwBonus;
 			}
 
-			awardExperience(owner, "creaturehandler", xpAmount);
+			trx.addState("combatTotalPets", totalPets);
 
+			awardExperience(owner, "creaturehandler", xpAmount);
 		} else if (attacker->isPlayerCreature()) {
 			if (!(attacker->getZone() == zone && destructedObject->isInRangeZoneless(attacker, 80))) {
 				continue;
 			}
-			ManagedReference<GroupObject*> group = attacker->getGroup();
+
+			CreatureObject* attackerCreo = attacker->asCreatureObject();
+
+			if (attackerCreo == nullptr) {
+				continue;
+			}
+
+			ManagedReference<GroupObject*> group = attackerCreo->getGroup();
 
 			uint32 combatXp = 0;
 
-			Locker crossLocker(attacker, destructedObject);
+			Locker crossLocker(attackerCreo, destructedObject);
+
+			TransactionLog trx(attackerCreo, destructedObject, TrxCode::COMBATSTATS);
+			trx.addState("combatIsPet", false);
+			trx.addState("combatTotalDamage", entry->getTotalDamage());
+			trx.addState("combatTotalNonAggroDamage", entry->getNonAggroDamage());
+			trx.addState("combatTotalHeal", entry->getHeal());
+			trx.addState("combatTotalSeconds", entry->getDurationSeconds());
+			trx.addState("combatDPS", entry->getDPS());
+			trx.addState("combatPlayerLevel", calculatePlayerLevel(attackerCreo));
+
+			if (group != nullptr) {
+				trx.addState("combatGroupID", group->getObjectID());
+				trx.addState("combatGroupSize", group->getGroupSize());
+				trx.addState("combatGroupLevel", group->getGroupLevel());
+				trx.addState("combatGroupFactionPetLevel", group->getFactionPetLevel());
+			}
 
 			for (int j = 0; j < entry->size(); ++j) {
 				uint32 damage = entry->elementAt(j).getValue();
 				String xpType = entry->elementAt(j).getKey();
+
 				float xpAmount = baseXp;
+				int playerLevel = calculatePlayerLevel(attackerCreo, xpType);
 
 				xpAmount *= (float) damage / totalDamage;
 
 				//Cap xp based on level
-				xpAmount = Math::min(xpAmount, calculatePlayerLevel(attacker, xpType) * 300.f);
+				xpAmount = Math::min(xpAmount, playerLevel * 300.f);
 
 				//Apply group bonus if in group
 				if (group != nullptr)
 					xpAmount *= groupExpMultiplier;
 
-				if (winningFaction == attacker->getFaction())
+				if (winningFaction != Factions::FACTIONNEUTRAL && winningFaction == attackerCreo->getFaction())
 					xpAmount *= gcwBonus;
 
-				//Jedi experience doesn't count towards combat experience, and is earned at 20% the rate of normal experience
+				// Jedi experience doesn't count towards combat experience, and is earned at 20% the rate of normal experience
 				if (xpType != "jedi_general")
 					combatXp += xpAmount;
 				else
 					xpAmount *= 0.2f;
 
+				if (xpType == "dotDMG") { // Prevents XP generated from DoTs from applying to the equiped weapon, but still counts towards combat XP
+					continue;
+				}
+
 				//Award individual expType
-				awardExperience(attacker, xpType, xpAmount);
+				awardExperience(attackerCreo, xpType, xpAmount);
 			}
 
-			combatXp = awardExperience(attacker, "combat_general", combatXp, true, 0.1f);
+			awardExperience(attackerCreo, "combat_general", combatXp, true, 0.1f);
+
 
 			//Check if the group leader is a squad leader
 			if (group == nullptr)
 				continue;
 
-			Vector3 pos(attacker->getWorldPositionX(), attacker->getWorldPositionY(), 0);
+			//Calculate squad leader group size experience @ 10% person + combat experience which is 10% of the variable
+			float squadXp = (combatXp * 0.1f) + (combatXp * 0.1f * group->getGroupSize());
+
+			Vector3 pos(attacker->getWorldPosition());
 
 			crossLocker.release();
 
@@ -1768,15 +2200,19 @@ void PlayerManagerImplementation::disseminateExperience(TangibleObject* destruct
 
 			Locker squadLock(groupLeader, destructedObject);
 
+			trx.addState("squadLeader", groupLeader->getObjectID());
+			trx.addState("squadLeaderDistance", groupLeader->getDistanceTo(attackerCreo));
+
 			//If he is a squad leader, and is in range of this player, then add the combat exp for him to use.
-			if (groupLeader->hasSkill("outdoors_squadleader_novice") && pos.distanceTo(attacker->getWorldPosition()) <= ZoneServer::CLOSEOBJECTRANGE) {
-				int v = slExperience.get(groupLeader) + combatXp;
+			//Removed distance check to keep current functionality. Attacker was previously comparing its location to itself
+			if (groupLeader->hasSkill("outdoors_squadleader_novice")) {
+				int v = slExperience.get(groupLeader) + squadXp;
 				slExperience.put(groupLeader, v);
 			}
 		}
 	}
 
-	//Send out squad leader experience.
+	// Send out squad leader experience.
 	for (int i = 0; i < slExperience.size(); ++i) {
 		VectorMapEntry<ManagedReference<CreatureObject*>, int>* entry = &slExperience.elementAt(i);
 		CreatureObject* leader = entry->getKey();
@@ -1789,6 +2225,151 @@ void PlayerManagerImplementation::disseminateExperience(TangibleObject* destruct
 		awardExperience(leader, "squadleader", entry->getValue() * 2.f);
 	}
 
+	threatMap->removeAll();
+}
+
+void PlayerManagerImplementation::disseminateSpaceExperience(ShipAiAgent* destructedObject, ThreatMap* threatMap) {
+	if (destructedObject == nullptr || threatMap == nullptr) {
+		threatMap->removeAll();
+		return;
+	}
+
+	uint32 totalDamage = threatMap->getTotalDamage();
+
+	if (totalDamage == 0) {
+		threatMap->removeAll();
+		return;
+	}
+
+	auto zoneServer = ServerCore::getZoneServer();
+
+	if (zoneServer == nullptr) {
+		threatMap->removeAll();
+		return;
+	}
+
+	uint32 shipDifficulty = destructedObject->getShipDifficulty().hashCode();
+	String factionName = destructedObject->getShipFactionString();
+	uint32 shipTypeHash = destructedObject->getShipType().hashCode();
+
+	float experienceReward = destructedObject->getExperienceValue();
+
+	int imperialReward = destructedObject->getImperialFactionReward();
+	int rebelReward = destructedObject->getRebelFactionReward();
+
+	// All experience should be random with the exception of ISD and Corvette
+	if (shipTypeHash != STRING_HASHCODE("star_destroyer") && shipTypeHash != STRING_HASHCODE("corvette")) {
+		int bonus = experienceReward * 0.15f;
+		experienceReward += System::random(bonus);
+	}
+
+	// info(true) << "disseminateSpaceExperience -- for: " << destructedObject->getDisplayedName() << " Ship Diificulty: " << destructedObject->getShipDifficulty() << " Hash: " << shipDifficulty;
+	// info(true) << "Anticipated XP: " << experienceReward;
+
+	// Get destructed ships faction
+	uint32 destructedFaction = destructedObject->getFaction();
+
+	for (int i = 0; i < threatMap->size(); ++i) {
+		ThreatMapEntry* entry = &threatMap->elementAt(i).getValue();
+		TangibleObject* attacker = threatMap->elementAt(i).getKey();
+
+		if (entry == nullptr || attacker == nullptr || !attacker->isPlayerShip()) {
+			continue;
+		}
+
+		if (entry->getTotalDamage() < 0.5f) {
+			continue;
+		}
+
+		auto playerShip = attacker->asShipObject();
+
+		if (playerShip == nullptr) {
+			continue;
+		}
+
+		Locker shipLock(playerShip, destructedObject);
+
+		// Range check
+		if (!destructedObject->isInRange3dZoneless(playerShip, ZoneServer::SPACECLOSEOBJECTRANGE)) {
+			continue;
+		}
+
+		auto playersOnBoard = playerShip->getPlayersOnBoard();
+		int totalPlayers = playersOnBoard.size();
+
+		// Experience divided among players on ship
+		float shipExperience = (experienceReward / totalPlayers);
+
+		for (int i = 0; i < totalPlayers; ++i) {
+			auto shipMemberID = playersOnBoard.get(i);
+			auto shipMember = cast<CreatureObject*>(zoneServer->getObject(shipMemberID).get());
+
+			if (shipMember == nullptr) {
+				continue;
+			}
+
+			auto ghost = shipMember->getPlayerObject();
+
+			if (ghost == nullptr) {
+				continue;
+			}
+
+			Locker playLock(shipMember, playerShip);
+
+			// Award Faction Points to overt players
+			if (shipMember->getFactionStatus() == FactionStatus::OVERT && (imperialReward != 0 || rebelReward != 0)) {
+				FactionManager* factionManager = FactionManager::instance();
+				factionManager->awardSpaceFactionPoints(shipMember, shipTypeHash, factionName, shipDifficulty, totalPlayers, imperialReward, rebelReward);
+			}
+
+			if (shipMember->hasSkill("pilot_neutral_master")) {
+				awardExperience(shipMember, "prestige_pilot", shipExperience, true, 1.f);
+			} else if (shipMember->hasSkill("pilot_rebel_navy_master")) {
+				awardExperience(shipMember, "prestige_rebel", shipExperience, true, 1.f);
+			} else if (shipMember->hasSkill("pilot_imperial_navy_master")) {
+				awardExperience(shipMember, "prestige_imperial", shipExperience, true, 1.f);
+			} else {
+				float aceMultiplier = 0.0f;
+
+				/*	130 = "pilot_rebel_navy_corellia"	"...has become a Arkon's Havoc Squadron Ace Pilot."
+					131 = "pilot_rebel_navy_naboo"	"...has become a Vortex Ace Pilot."
+					132 = "pilot_rebel_navy_tatooine"	"...has become a Crimson Phoenix Ace Pilot."
+
+					133 = "pilot_imperial_navy_corellia"	"...has become a Black Epsilon Ace Pilot."
+					134 = "pilot_imperial_navy_naboo"	"...has become an Imperial Inquisition Ace Pilot."
+					135 = "pilot_imperial_navy_tatooine"	"...has become a Storm Squadron Ace Pilot."
+
+					136 = "pilot_neutral_corellia"	"...has become a Corellian Security Forces Ace Pilot."
+					137 = "pilot_neutral_naboo"	"...has become a Royal Security Forces Ace Pilot."
+					138 = "pilot_neutral_tatooine"	"...has become a Smugglers Alliance Ace Pilot."		*/
+
+				Vector<Vector<uint32>> aceBadges = {{130, 131, 132}, {133, 134, 135}, {136, 137, 138}};
+
+				for (int i = 0; i < aceBadges.size(); i++) {
+					auto badgeVec = aceBadges.get(i);
+
+					for (int j = 0; j < 3; j++) {
+						auto badge = badgeVec.get(j);
+
+						if (ghost->hasBadge(badge)) {
+							aceMultiplier += 1.f;
+							break;
+						}
+					}
+				}
+
+				// info(true) << "Awarding XP to: " << shipMember->getDisplayedName() << " Ace Multiplier: " << aceMultiplier << " XP Amount: " << shipExperience;
+
+				awardExperience(shipMember, "space_combat_general", shipExperience, true, 1.f);
+
+				if (aceMultiplier > 0) {
+					awardExperience(shipMember, "space_combat_general", shipExperience, true, aceMultiplier, true, true);
+				}
+			}
+		}
+	}
+
+	// Lastly, clear the threat map
 	threatMap->removeAll();
 }
 
@@ -2017,18 +2598,19 @@ void PlayerManagerImplementation::setExperienceMultiplier(float globalMultiplier
 	playerManager->awardExperience(playerCreature, "resource_harvesting_inorganic", 500);
  *
  */
-int PlayerManagerImplementation::awardExperience(CreatureObject* player, const String& xpType,
-		int amount, bool sendSystemMessage, float localMultiplier, bool applyModifiers) {
-
+int PlayerManagerImplementation::awardExperience(CreatureObject* player, const String& xpType, int amount, bool sendSystemMessage, float localMultiplier, bool applyModifiers, bool spaceBonus) {
 	PlayerObject* playerObject = player->getPlayerObject();
 
 	if (playerObject == nullptr)
 		return 0;
 
+	TransactionLog trx(TrxCode::EXPERIENCE, player);
+
 	float speciesModifier = 1.f;
 
-	if (amount > 0)
+	if (amount > 0) {
 		speciesModifier = getSpeciesXpModifier(player->getSpeciesName(), xpType);
+	}
 
 	float buffMultiplier = 1.f;
 
@@ -2037,19 +2619,34 @@ int PlayerManagerImplementation::awardExperience(CreatureObject* player, const S
 
 	int xp = 0;
 
-	if (applyModifiers)
-		xp = playerObject->addExperience(xpType, (int) (amount * speciesModifier * buffMultiplier * localMultiplier * globalExpMultiplier));
-	else
-		xp = playerObject->addExperience(xpType, (int)amount);
+	trx.addState("applyModifiers", applyModifiers);
+
+	if (applyModifiers) {
+		trx.addState("speciesModifier", speciesModifier);
+		trx.addState("buffMultiplier", buffMultiplier);
+		trx.addState("localMultiplier", localMultiplier);
+		trx.addState("globalExpMultiplier", globalExpMultiplier);
+
+		xp = playerObject->addExperience(trx, xpType, (int) (amount * speciesModifier * buffMultiplier * localMultiplier * globalExpMultiplier));
+	} else {
+		xp = playerObject->addExperience(trx, xpType, (int)amount);
+	}
 
 	player->notifyObservers(ObserverEventType::XPAWARDED, player, xp);
 
 	if (sendSystemMessage) {
 		if (xp > 0) {
-			StringIdChatParameter message("base_player","prose_grant_xp");
-			message.setDI(xp);
-			message.setTO("exp_n", xpType);
-			player->sendSystemMessage(message);
+			if (spaceBonus) {
+				StringIdChatParameter message("base_player","prose_grant_xp_bonus");
+				message.setDI(xp);
+				message.setTO("exp_n", xpType);
+				player->sendSystemMessage(message);
+			} else {
+				StringIdChatParameter message("base_player","prose_grant_xp");
+				message.setDI(xp);
+				message.setTO("exp_n", xpType);
+				player->sendSystemMessage(message);
+			}
 		}
 		if (xp > 0 && playerObject->hasCappedExperience(xpType)) {
 			StringIdChatParameter message("base_player", "prose_hit_xp_cap"); //You have achieved your current limit for %TO experience.
@@ -2080,35 +2677,44 @@ void PlayerManagerImplementation::resendLoginMessageToAll() {
 }
 
 void PlayerManagerImplementation::handleAbortTradeMessage(CreatureObject* player) {
-	Locker _locker(player);
+	if (player == nullptr)
+		return;
+
+	// Clear trade target on player
+	player->setTradeTargetID(0);
 
 	ManagedReference<TradeSession*> tradeContainer = player->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
 
+	AbortTradeMessage* msg = new AbortTradeMessage();
+
 	if (tradeContainer == nullptr) {
-		AbortTradeMessage* msg = new AbortTradeMessage();
-		player->sendMessage(msg);
+		player->sendMessage(msg->clone());
+		delete msg;
 
 		return;
 	}
 
-	uint64 targID = tradeContainer->getTradeTargetPlayer();
-	ManagedReference<SceneObject*> obj = server->getObject(targID);
+	uint64 targetID = tradeContainer->getTradeTargetPlayer();
+	ManagedReference<SceneObject*> object = server->getObject(targetID);
 
-	AbortTradeMessage* msg = new AbortTradeMessage();
+	if (object != nullptr) {
+		CreatureObject* receiver = object->asCreatureObject();
 
-	if (obj != nullptr && obj->isPlayerCreature()) {
-		CreatureObject* receiver = cast<CreatureObject*>( obj.get());
+		if (receiver != nullptr) {
+			Locker clocker(receiver, player);
 
-		Locker locker(receiver, player);
+			ManagedReference<TradeSession*> receiverContainer = receiver->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
 
-		ManagedReference<TradeSession*> receiverContainer = receiver->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
+			if (receiverContainer != nullptr && receiverContainer->getTradeTargetPlayer() == player->getObjectID()) {
+				receiver->dropActiveSession(SessionFacadeType::TRADE);
+				receiver->sendMessage(msg->clone());
 
-		if (receiverContainer != nullptr && receiverContainer->getTradeTargetPlayer() == player->getObjectID()) {
-			receiver->dropActiveSession(SessionFacadeType::TRADE);
-			receiver->sendMessage(msg->clone());
+				// clear receivers trade target ID
+				receiver->setTradeTargetID(0);
+			}
+
+			clocker.release();
 		}
-
-		locker.release();
 	}
 
 	player->sendMessage(msg->clone());
@@ -2119,7 +2725,8 @@ void PlayerManagerImplementation::handleAbortTradeMessage(CreatureObject* player
 }
 
 void PlayerManagerImplementation::handleAddItemToTradeWindow(CreatureObject* player, uint64 itemID) {
-	Locker _locker(player);
+	if (player == nullptr)
+		return;
 
 	ManagedReference<TradeSession*> tradeContainer = player->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
 
@@ -2127,18 +2734,17 @@ void PlayerManagerImplementation::handleAddItemToTradeWindow(CreatureObject* pla
 		return;
 
 	// First Verify Target is Player
-	uint64 targID = tradeContainer->getTradeTargetPlayer();
-	ManagedReference<SceneObject*> obj = server->getObject(targID);
+	uint64 targetID = tradeContainer->getTradeTargetPlayer();
+	ManagedReference<SceneObject*> object = server->getObject(targetID);
 
-	if (obj == nullptr || !obj->isPlayerCreature())
+	if (object == nullptr || !object->isPlayerCreature())
 		return;
 
-	CreatureObject* receiver = cast<CreatureObject*>( obj.get());
+	CreatureObject* receiver = object->asCreatureObject();
 
 	ManagedReference<SceneObject*> objectToTrade = server->getObject(itemID);
 
-	if (objectToTrade == nullptr || !objectToTrade->isASubChildOf(player) ||
-			!objectToTrade->checkContainerPermission(player, ContainerPermissions::MOVECONTAINER)) {
+	if (objectToTrade == nullptr || !objectToTrade->isASubChildOf(player) || !objectToTrade->checkContainerPermission(player, ContainerPermissions::MOVECONTAINER)) {
 		player->sendSystemMessage("@container_error_message:container26");
 		handleAbortTradeMessage(player);
 		return;
@@ -2170,16 +2776,22 @@ void PlayerManagerImplementation::handleAddItemToTradeWindow(CreatureObject* pla
 
 	tradeContainer->addTradeItem(objectToTrade);
 
-	SceneObject* inventory = player->getSlottedObject("inventory");
-	inventory->sendWithoutContainerObjectsTo(receiver);
+	SceneObject* inventory = player->getInventory();
+
+	if (inventory != nullptr)
+		inventory->sendWithoutContainerObjectsTo(receiver);
+
 	objectToTrade->sendTo(receiver, true);
 
 	AddItemMessage* msg = new AddItemMessage(itemID);
-	receiver->sendMessage(msg);
+
+	if (msg != nullptr)
+		receiver->sendMessage(msg);
 }
 
 void PlayerManagerImplementation::handleGiveMoneyMessage(CreatureObject* player, uint32 value) {
-	Locker _locker(player);
+	if (player == nullptr)
+		return;
 
 	int currentMoney = player->getCashCredits();
 
@@ -2193,15 +2805,23 @@ void PlayerManagerImplementation::handleGiveMoneyMessage(CreatureObject* player,
 
 	tradeContainer->setMoneyToTrade(value);
 
-	uint64 targID = tradeContainer->getTradeTargetPlayer();
-	ManagedReference<SceneObject*> obj = server->getObject(targID);
+	uint64 targetID = tradeContainer->getTradeTargetPlayer();
+	ManagedReference<SceneObject*> object = server->getObject(targetID);
 
-	if (obj != nullptr && obj->isPlayerCreature()) {
-		CreatureObject* receiver = cast<CreatureObject*>( obj.get());
+	if (object == nullptr || !object->isPlayerCreature())
+		return;
 
-		GiveMoneyMessage* msg = new GiveMoneyMessage(value);
-		receiver->sendMessage(msg);
-	}
+	CreatureObject* receiver = object->asCreatureObject();
+
+	if (receiver == nullptr)
+		return;
+
+	GiveMoneyMessage* msg = new GiveMoneyMessage(value);
+
+	if (msg == nullptr)
+		return;
+
+	receiver->sendMessage(msg);
 }
 
 void PlayerManagerImplementation::handleAcceptTransactionMessage(CreatureObject* player) {
@@ -2248,6 +2868,8 @@ void PlayerManagerImplementation::handleUnAcceptTransactionMessage(CreatureObjec
 }
 
 bool PlayerManagerImplementation::checkTradeItems(CreatureObject* player, CreatureObject* receiver) {
+	// Pre: arg1 && arg2 pre-locked
+
 	PlayerObject* ghost = player->getPlayerObject();
 	PlayerObject* targetGhost = receiver->getPlayerObject();
 
@@ -2263,8 +2885,8 @@ bool PlayerManagerImplementation::checkTradeItems(CreatureObject* player, Creatu
 	if (receiverContainer->getTradeTargetPlayer() != player->getObjectID())
 		return false;
 
-	SceneObject* playerInventory = player->getSlottedObject("inventory");
-	SceneObject* receiverInventory = receiver->getSlottedObject("inventory");
+	SceneObject* playerInventory = player->getInventory();
+	SceneObject* receiverInventory = receiver->getInventory();
 
 	SceneObject* playerDatapad = player->getSlottedObject("datapad");
 	SceneObject* receiverDatapad = receiver->getSlottedObject("datapad");
@@ -2328,6 +2950,8 @@ bool PlayerManagerImplementation::checkTradeItems(CreatureObject* player, Creatu
 						return false;
 
 					receiverDroidsTraded++;
+				} else if (petControlDevice->getPetType() == PetManager::HELPERDROIDPET) {
+					return false;
 				}
 			} else if (scene->isVehicleControlDevice()) {
 				VehicleControlDevice* vehicleControlDevice = cast<VehicleControlDevice*>(scene.get());
@@ -2471,9 +3095,13 @@ bool PlayerManagerImplementation::checkTradeItems(CreatureObject* player, Creatu
 }
 
 void PlayerManagerImplementation::handleVerifyTradeMessage(CreatureObject* player) {
+	if (player == nullptr)
+		return;
+
 	ManagedReference<ObjectController*> objectController = server->getObjectController();
 
-	Locker locker(player);
+	if (objectController == nullptr)
+		return;
 
 	ManagedReference<TradeSession*> tradeContainer = player->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
 
@@ -2486,99 +3114,107 @@ void PlayerManagerImplementation::handleVerifyTradeMessage(CreatureObject* playe
 
 	tradeContainer->setVerifiedTrade(true);
 
-	uint64 targID = tradeContainer->getTradeTargetPlayer();
-	ManagedReference<SceneObject*> obj = server->getObject(targID);
+	uint64 targetID = tradeContainer->getTradeTargetPlayer();
+	ManagedReference<SceneObject*> object = server->getObject(targetID);
 
-	if (obj != nullptr && obj->isPlayerCreature()) {
-		CreatureObject* receiver = cast<CreatureObject*>(obj.get());
+	if (object == nullptr || !object->isPlayerCreature())
+		return;
 
-		Locker clocker(receiver, player);
+	CreatureObject* receiver = object->asCreatureObject();
 
-		ManagedReference<TradeSession*> receiverTradeContainer = receiver->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
+	if (receiver == nullptr)
+		return;
 
-		if (receiverTradeContainer == nullptr) {
-			tradeContainer->setVerifiedTrade(false);
-			return;
+	Locker clocker(receiver, player);
+
+	ManagedReference<TradeSession*> receiverTradeContainer = receiver->getActiveSession(SessionFacadeType::TRADE).castTo<TradeSession*>();
+
+	if (receiverTradeContainer == nullptr) {
+		tradeContainer->setVerifiedTrade(false);
+		return;
+	}
+
+	if (!checkTradeItems(player, receiver)) {
+		clocker.release();
+
+		handleAbortTradeMessage(player);
+
+		return;
+	}
+
+	if (receiverTradeContainer->hasVerifiedTrade()) {
+		SceneObject* receiverInventory = receiver->getInventory();
+		SceneObject* receiverDatapad = receiver->getSlottedObject("datapad");
+
+		for (int i = 0; i < tradeContainer->getTradeSize(); ++i) {
+			ManagedReference<SceneObject*> item = tradeContainer->getTradeItem(i);
+
+			TransactionLog trx(player, receiver, item, TrxCode::PLAYERTRADE);
+			trx.setTrxGroup(trxGroup);
+
+			if (item->isTangibleObject()) {
+				if (objectController->transferObject(item, receiverInventory, -1, true))
+					item->sendDestroyTo(player);
+			} else {
+				if (objectController->transferObject(item, receiverDatapad, -1, true))
+					item->sendDestroyTo(player);
+			}
 		}
 
-		if (!checkTradeItems(player, receiver)) {
-			clocker.release();
-			handleAbortTradeMessage(player);
+		SceneObject* playerInventory = player->getInventory();
+		SceneObject* playerDatapad = player->getSlottedObject("datapad");
 
-			locker.release();
-			return;
-		}
+		for (int i = 0; i < receiverTradeContainer->getTradeSize(); ++i) {
+			ManagedReference<SceneObject*> item = receiverTradeContainer->getTradeItem(i);
 
-		if (receiverTradeContainer->hasVerifiedTrade()) {
-			SceneObject* receiverInventory = receiver->getSlottedObject("inventory");
-			SceneObject* receiverDatapad = receiver->getSlottedObject("datapad");
+			TransactionLog trx(receiver, player, item, TrxCode::PLAYERTRADE);
+			trx.setTrxGroup(trxGroup);
 
-			for (int i = 0; i < tradeContainer->getTradeSize(); ++i) {
-				ManagedReference<SceneObject*> item = tradeContainer->getTradeItem(i);
-
-				TransactionLog trx(player, receiver, item, TrxCode::PLAYERTRADE);
-				trx.setTrxGroup(trxGroup);
-
-				if (item->isTangibleObject()) {
-					if (objectController->transferObject(item, receiverInventory, -1, true))
-						item->sendDestroyTo(player);
+			if (item->isTangibleObject()) {
+				if (objectController->transferObject(item, playerInventory, -1, true)) {
+					item->sendDestroyTo(receiver);
 				} else {
-					if (objectController->transferObject(item, receiverDatapad, -1, true))
-						item->sendDestroyTo(player);
+					trx.errorMessage() << "transferObject failed";
+				}
+			} else {
+				if (objectController->transferObject(item, playerDatapad, -1, true)) {
+					item->sendDestroyTo(receiver);
+				} else {
+					trx.errorMessage() << "transferObject failed";
 				}
 			}
-
-			SceneObject* playerInventory = player->getSlottedObject("inventory");
-			SceneObject* playerDatapad = player->getSlottedObject("datapad");
-
-			for (int i = 0; i < receiverTradeContainer->getTradeSize(); ++i) {
-				ManagedReference<SceneObject*> item = receiverTradeContainer->getTradeItem(i);
-
-				TransactionLog trx(receiver, player, item, TrxCode::PLAYERTRADE);
-				trx.setTrxGroup(trxGroup);
-
-				if (item->isTangibleObject()) {
-					if (objectController->transferObject(item, playerInventory, -1, true)) {
-						item->sendDestroyTo(receiver);
-					} else {
-						trx.errorMessage() << "transferObject failed";
-					}
-				} else {
-					if (objectController->transferObject(item, playerDatapad, -1, true)) {
-						item->sendDestroyTo(receiver);
-					} else {
-						trx.errorMessage() << "transferObject failed";
-					}
-				}
-			}
-
-			uint32 giveMoney = tradeContainer->getMoneyToTrade();
-
-			if (giveMoney > 0) {
-				TransactionLog trx(player, receiver, TrxCode::PLAYERTRADE, giveMoney, true);
-				trx.setTrxGroup(trxGroup);
-				player->subtractCashCredits(giveMoney);
-				receiver->addCashCredits(giveMoney);
-			}
-
-			giveMoney = receiverTradeContainer->getMoneyToTrade();
-
-			if (giveMoney > 0) {
-				TransactionLog trx(receiver, player, TrxCode::PLAYERTRADE, giveMoney, true);
-				trx.setTrxGroup(trxGroup);
-				receiver->subtractCashCredits(giveMoney);
-				player->addCashCredits(giveMoney);
-			}
-
-			receiver->dropActiveSession(SessionFacadeType::TRADE);
-			player->dropActiveSession(SessionFacadeType::TRADE);
-
-			TradeCompleteMessage* msg = new TradeCompleteMessage();
-			receiver->sendMessage(msg->clone());
-			player->sendMessage(msg->clone());
-
-			delete msg;
 		}
+
+		uint32 giveMoney = tradeContainer->getMoneyToTrade();
+		uint32 getMoney = receiverTradeContainer->getMoneyToTrade();
+
+		TradeCompleteMessage* msg = new TradeCompleteMessage();
+		receiver->sendMessage(msg->clone());
+		player->sendMessage(msg->clone());
+		delete msg;
+
+		if (giveMoney > 0) {
+			TransactionLog trx(player, receiver, TrxCode::PLAYERTRADE, giveMoney, true);
+			trx.setTrxGroup(trxGroup);
+			player->subtractCashCredits(giveMoney);
+			receiver->addCashCredits(giveMoney);
+		}
+
+		if (getMoney > 0) {
+			TransactionLog trx(receiver, player, TrxCode::PLAYERTRADE, getMoney, true);
+			trx.setTrxGroup(trxGroup);
+			receiver->subtractCashCredits(getMoney);
+			player->addCashCredits(getMoney);
+		}
+
+		tradeContainer->clearTradeContainer();
+		receiverTradeContainer->clearTradeContainer();
+
+		receiver->dropActiveSession(SessionFacadeType::TRADE);
+		player->dropActiveSession(SessionFacadeType::TRADE);
+
+		receiver->setTradeTargetID(0);
+		player->setTradeTargetID(0);
 	}
 }
 
@@ -2671,6 +3307,11 @@ int PlayerManagerImplementation::healEnhance(CreatureObject* enhancer, CreatureO
 		}
 	}
 
+	// Twi'lek race receives a 10% duration bonus
+	if (patient->getSpeciesName() == "twilek") {
+		duration *= 1.10f;
+	}
+
 	Reference<Buff*> buff = new Buff(patient, buffcrc, duration, BuffType::MEDICAL);
 
 	Locker locker(buff);
@@ -2692,19 +3333,19 @@ int PlayerManagerImplementation::healEnhance(CreatureObject* enhancer, CreatureO
 	return buffdiff;
 }
 
-void PlayerManagerImplementation::stopListen(CreatureObject* creature, uint64 entid, bool doSendPackets, bool forced, bool doLock, bool outOfRange) {
+void PlayerManagerImplementation::stopListen(CreatureObject* creature, uint64 entertainerID, bool doSendPackets, bool forced, bool doLock, bool outOfRange) {
 	Locker locker(creature);
 
 	uint64 listenID = creature->getListenID();
 
 	// If the player selected "Stop listening" by using a radial menu created on a
 	// musician other than the one that they are currently listening to then change
-	// entid to their listenID so that the player can still stop listening.
-	if (entid != listenID && listenID != 0 && creature->isListening()) {
-		entid = listenID;
+	// entertainerID to their listenID so that the player can still stop listening.
+	if (entertainerID != listenID && listenID != 0 && creature->isListening()) {
+		entertainerID = listenID;
 	}
 
-	ManagedReference<SceneObject*> object = server->getObject(entid);
+	ManagedReference<SceneObject*> object = server->getObject(entertainerID);
 
 	if (object == nullptr)
 		return;
@@ -2719,7 +3360,7 @@ void PlayerManagerImplementation::stopListen(CreatureObject* creature, uint64 en
 			CreatureObject* player = cast<CreatureObject*>( creature);
 			StringIdChatParameter stringID;
 			if (forced) {
-				stringID.setTU(entid);
+				stringID.setTU(entertainerID);
 				stringID.setStringId("performance", "music_stop_other"); // "%TU stops playing."
 				player->sendSystemMessage(stringID);
 				return;
@@ -2764,7 +3405,7 @@ void PlayerManagerImplementation::stopListen(CreatureObject* creature, uint64 en
 			if (esession != nullptr) {
 				esession->activateEntertainerBuff(creature, PerformanceType::MUSIC);
 
-				esession->removeListener(creature);
+				esession->removePatron(creature);
 			}
 		}
 
@@ -2782,7 +3423,7 @@ void PlayerManagerImplementation::stopListen(CreatureObject* creature, uint64 en
 		StringIdChatParameter stringID;
 
 		if (forced) {
-			stringID.setTU(entid);
+			stringID.setTU(entertainerID);
 			stringID.setStringId("performance", "music_stop_other"); // "%TU stops playing."
 
 			player->sendSystemMessage(stringID);
@@ -2808,19 +3449,19 @@ void PlayerManagerImplementation::stopListen(CreatureObject* creature, uint64 en
 }
 
 
-void PlayerManagerImplementation::stopWatch(CreatureObject* creature, uint64 entid, bool doSendPackets, bool forced, bool doLock, bool outOfRange) {
+void PlayerManagerImplementation::stopWatch(CreatureObject* creature, uint64 entertainerID, bool doSendPackets, bool forced, bool doLock, bool outOfRange) {
 	Locker locker(creature);
 
 	uint64 watchID = creature->getWatchToID();
 
 	// If the player selected "Stop watching" by using a radial menu created on a
 	// dancer other than the one that they are currently watching then change
-	// entid to their watchID so that the player can still stop watching.
-	if (entid != watchID && watchID != 0 && creature->isWatching()) {
-		entid = watchID;
+	// entertainerID to their watchID so that the player can still stop watching.
+	if (entertainerID != watchID && watchID != 0 && creature->isWatching()) {
+		entertainerID = watchID;
 	}
 
-	ManagedReference<SceneObject*> object = server->getObject(entid);
+	ManagedReference<SceneObject*> object = server->getObject(entertainerID);
 
 	if (object == nullptr)
 		return;
@@ -2851,7 +3492,7 @@ void PlayerManagerImplementation::stopWatch(CreatureObject* creature, uint64 ent
 			if (esession != nullptr) {
 				esession->activateEntertainerBuff(creature, PerformanceType::DANCE);
 
-				esession->removeWatcher(creature);
+				esession->removePatron(creature);
 			}
 		}
 
@@ -2870,7 +3511,7 @@ void PlayerManagerImplementation::stopWatch(CreatureObject* creature, uint64 ent
 		StringIdChatParameter stringID;
 
 		if (forced) {
-			stringID.setTU(entid);
+			stringID.setTU(entertainerID);
 			stringID.setStringId("performance", "dance_stop_other"); // %TU stops dancing.
 
 			player->sendSystemMessage(stringID);
@@ -2899,31 +3540,32 @@ void PlayerManagerImplementation::stopWatch(CreatureObject* creature, uint64 ent
 	watchID = 0;*/
 }
 
-void PlayerManagerImplementation::startWatch(CreatureObject* creature, uint64 entid) {
+void PlayerManagerImplementation::startWatch(CreatureObject* creature, uint64 entertainerID) {
 	Locker locker(creature);
 
-	ManagedReference<SceneObject*> object = server->getObject(entid);
 	uint64 watchID = creature->getWatchToID();
 
-	if (watchID == entid)
+	if (watchID == entertainerID)
 		return;
+
+	ManagedReference<SceneObject*> object = server->getObject(entertainerID);
 
 	if (object == nullptr)
 		return;
-
-	/*if (object->isNonPlayerCreature()) {
-		creature->sendSystemMessage("@performance:dance_watch_npc");
-		return;
-	}*/
 
 	if (!object->isPlayerCreature()) {
 		creature->sendSystemMessage("@performance:dance_watch_npc"); // "You can not /watch NPCs."
 		return;
 	}
 
-	CreatureObject* entertainer = cast<CreatureObject*>( object.get());
+	if (!CollisionManager::checkLineOfSight(object, creature)) {
+		creature->sendSystemMessage("@healing:no_line_of_sight"); // You cannot see your target.
+		return;
+	}
 
-	if (creature == entertainer)
+	CreatureObject* entertainer = cast<CreatureObject*>(object.get());
+
+	if (entertainer == nullptr || creature == entertainer)
 		return;
 
 	Locker clocker(entertainer, creature);
@@ -2939,17 +3581,12 @@ void PlayerManagerImplementation::startWatch(CreatureObject* creature, uint64 en
 	} else if (!entertainer->isDancing()) {
 		StringIdChatParameter stringID;
 		stringID.setStringId("performance", "dance_watch_not_dancing"); // "%TT is not dancing."
-		stringID.setTT(entid);
+		stringID.setTT(entertainerID);
 		creature->sendSystemMessage(stringID);
 		return;
 	}
 
-	ManagedReference<Facade*> facade = entertainer->getActiveSession(SessionFacadeType::ENTERTAINING);
-
-	if (facade == nullptr)
-		return;
-
-	EntertainingSession* entertainingSession = dynamic_cast<EntertainingSession*>(facade.get());
+	ManagedReference<EntertainingSession*> entertainingSession = entertainer->getActiveSession(SessionFacadeType::ENTERTAINING).castTo<EntertainingSession*>();
 
 	if (entertainingSession == nullptr)
 		return;
@@ -2958,45 +3595,38 @@ void PlayerManagerImplementation::startWatch(CreatureObject* creature, uint64 en
 		stopWatch(creature, watchID, false);
 	}
 
-	//sendEntertainmentUpdate(entid, "entertained");
-
-	entertainingSession->sendEntertainmentUpdate(creature, entid, "entertained");
-	entertainingSession->addWatcher(creature);
+	entertainingSession->sendEntertainmentUpdate(creature, entertainerID, "entertained");
+	entertainingSession->addPatron(creature);
 
 	entertainer->notifyObservers(ObserverEventType::WASWATCHED, creature);
 
-	//creature->addWatcher(_this);
-
 	StringIdChatParameter stringID;
 	stringID.setStringId("performance", "dance_watch_self"); // You start watching %TT.
-	stringID.setTT(entid);
+	stringID.setTT(entertainerID);
 	creature->sendSystemMessage(stringID);
-
-	//setEntertainerBuffDuration(PerformanceType::DANCE, 0.0f);
-	//setEntertainerBuffStrength(PerformanceType::DANCE, 0.0f);
 
 	creature->info("started watching [" + entertainer->getCustomObjectName().toString() + "]");
 
 	creature->setWatchToID(entertainer->getObjectID());
-	//watchID =  entid;
+	//watchID =  entertainerID;
 }
 
-void PlayerManagerImplementation::startListen(CreatureObject* creature, uint64 entid) {
+void PlayerManagerImplementation::startListen(CreatureObject* creature, uint64 entertainerID) {
 	Locker locker(creature);
 
-	ManagedReference<SceneObject*> object = server->getObject(entid);
+	ManagedReference<SceneObject*> object = server->getObject(entertainerID);
 	uint64 listenID = creature->getListenID();
 
-	if (listenID == entid)
+	if (listenID == entertainerID)
 		return;
 
 	if (object == nullptr)
 		return;
 
-	/*if (object->isNonPlayerCreature()) {
-		creature->sendSystemMessage("@performance:dance_watch_npc");
+	if (!CollisionManager::checkLineOfSight(object, creature)) {
+		creature->sendSystemMessage("@healing:no_line_of_sight"); // You cannot see your target.
 		return;
-	}*/
+	}
 
 	// Droid playback handling
 	if (object->isDroidObject()) {
@@ -3018,18 +3648,18 @@ void PlayerManagerImplementation::startListen(CreatureObject* creature, uint64 e
 					return;
 				}
 
-				if (module->isActive()) {
+				if (module->isPlayingMusic()) {
 					// the droid is playing so we can do something
 					if (creature->isListening()) {
 						stopListen(creature, listenID, false);
 					}
 
 					StringIdChatParameter stringID;
-					stringID.setTT(entid);
+					stringID.setTT(entertainerID);
 					stringID.setStringId("performance", "music_listen_self"); // "You start listening to %TT."
 					creature->sendSystemMessage(stringID);
 
-					creature->setListenToID(entid, true);
+					creature->setListenToID(entertainerID, true);
 					String str = server->getChatManager()->getMoodAnimation("entertained");
 					creature->setMoodString(str, true);
 					creature->setListenToID(droid->getObjectID());
@@ -3037,7 +3667,7 @@ void PlayerManagerImplementation::startListen(CreatureObject* creature, uint64 e
 					return;
 				} else {
 					StringIdChatParameter stringID;
-					stringID.setTT(entid);
+					stringID.setTT(entertainerID);
 					stringID.setStringId("performance", "music_listen_not_playing"); // %TT is not playing a song.
 					creature->sendSystemMessage(stringID);
 					return;
@@ -3072,7 +3702,7 @@ void PlayerManagerImplementation::startListen(CreatureObject* creature, uint64 e
 		return;
 	} else if (!entertainer->isPlayingMusic()) {
 		StringIdChatParameter stringID;
-		stringID.setTT(entid);
+		stringID.setTT(entertainerID);
 		stringID.setStringId("performance", "music_listen_not_playing"); // %TT is not playing a song.
 		creature->sendSystemMessage(stringID);
 
@@ -3093,17 +3723,17 @@ void PlayerManagerImplementation::startListen(CreatureObject* creature, uint64 e
 		stopListen(creature, listenID, false);
 	}
 
-	//sendEntertainmentUpdate(entid, "entertained");
+	//sendEntertainmentUpdate(entertainerID, "entertained");
 
-	entertainingSession->sendEntertainmentUpdate(creature, entid, "entertained");
-	entertainingSession->addListener(creature);
+	entertainingSession->sendEntertainmentUpdate(creature, entertainerID, "entertained");
+	entertainingSession->addPatron(creature);
 
 	entertainer->notifyObservers(ObserverEventType::WASLISTENEDTO, creature);
 
 	//creature->addWatcher(_this);
 
 	StringIdChatParameter stringID;
-	stringID.setTT(entid);
+	stringID.setTT(entertainerID);
 	stringID.setStringId("performance", "music_listen_self"); // "You start listening to %TT."
 	creature->sendSystemMessage(stringID);
 
@@ -3113,7 +3743,7 @@ void PlayerManagerImplementation::startListen(CreatureObject* creature, uint64 e
 	creature->info("started listening to [" + entertainer->getCustomObjectName().toString() + "]");
 
 	creature->setListenToID(entertainer->getObjectID());
-	//watchID =  entid;
+	//watchID =  entertainerID;
 }
 
 
@@ -3133,11 +3763,22 @@ SceneObject* PlayerManagerImplementation::getInRangeStructureWithAdminRights(Cre
 			return obj.get();
 	}
 
-
 	ManagedReference<SceneObject*> rootParent = creature->getRootParent();
 
-	if (rootParent != nullptr && rootParent->isStructureObject() && (cast<StructureObject*>(rootParent.get()))->isOnAdminList(creature)) {
-		return rootParent;
+	if (rootParent != nullptr) {
+		// Structure Object
+		if (rootParent->isStructureObject()) {
+			StructureObject* structure = cast<StructureObject*>(rootParent.get());
+
+			if (structure!= nullptr && structure->isOnAdminList(creature))
+				return rootParent;
+		// PoBShip
+		} else if (rootParent->isPobShip()) {
+			PobShipObject* pobShip = cast<PobShipObject*>(rootParent.get());
+
+			if (pobShip != nullptr && pobShip->isOnAdminList(creature))
+				return rootParent;
+		}
 	}
 
 	StructureObject* structure = nullptr;
@@ -3153,7 +3794,7 @@ SceneObject* PlayerManagerImplementation::getInRangeStructureWithAdminRights(Cre
 	Locker _locker(zone);
 
 	CloseObjectsVector* closeObjs = (CloseObjectsVector*)creature->getCloseObjects();
-	SortedVector<QuadTreeEntry*> closeObjects;
+	SortedVector<TreeEntry*> closeObjects;
 	closeObjs->safeCopyReceiversTo(closeObjects, CloseObjectsVector::STRUCTURETYPE);
 
 	for (int i = 0; i < closeObjects.size(); ++i) {
@@ -3284,29 +3925,38 @@ void PlayerManagerImplementation::updatePermissionName(CreatureObject* player, i
 
 void PlayerManagerImplementation::updateSwimmingState(CreatureObject* player, float newZ, IntersectionResults* intersections, CloseObjectsVector* closeObjectsVector) {
 	player->notifySelfPositionUpdate();
-	if (player->getParent() != nullptr) {
+
+	auto parent = player->getParent().get();
+
+	if (parent != nullptr && !parent->isVehicleObject() && !parent->isMount()) {
 		return;
 	}
 
 	Zone* zone = player->getZone();
 
 	if (zone == nullptr) {
-		player->info("No zone.", true);
+		// player->info("No zone.", true);
 		return;
 	}
 
 	PlanetManager* planetManager = zone->getPlanetManager();
 
 	if (planetManager == nullptr) {
-		player->info("No planet manager.", true);
+		// player->info("No planet manager.", true);
 		return;
 	}
 
 	TerrainManager* terrainManager = planetManager->getTerrainManager();
 
 	if (terrainManager == nullptr) {
-		player->info("No terrain manager.", true);
+		// player->info("No terrain manager.", true);
 		return;
+	}
+
+	CreatureObject* mount = nullptr;
+
+	if (parent != nullptr && parent->isMount()) {
+		mount = parent->asCreatureObject();
 	}
 
 	float landHeight = zone->getHeight(player->getPositionX(), player->getPositionY());
@@ -3333,191 +3983,239 @@ void PlayerManagerImplementation::updateSwimmingState(CreatureObject* player, fl
 			}
 		}
 
-		//Player is in the water.
-		player->setState(CreatureState::SWIMMING, true);
+		// Player is in the water.
+		player->setState(CreatureState::SWIMMING);
+
+		if (mount != nullptr) {
+			Locker clock(mount, player);
+
+			mount->setState(CreatureState::SWIMMING);
+		}
+
 		return;
 	}
 
-	//Terrain is above water level.
-	player->clearState(CreatureState::SWIMMING, true);
+	// Terrain is above water level.
+	player->clearState(CreatureState::SWIMMING);
+
+	if (mount != nullptr) {
+		Locker clock(mount, player);
+
+		mount->clearState(CreatureState::SWIMMING);
+	}
 }
 
-int PlayerManagerImplementation::checkSpeedHackFirstTest(CreatureObject* player, float parsedSpeed, ValidatedPosition& teleportPosition, float errorMultiplier) {
+bool PlayerManagerImplementation::checkPlayerSpeedTest(CreatureObject* player, SceneObject* parent, float parsedSpeed, ValidatedPosition* lastValidPosition, const Vector3& lastValidatedWorldPosition, const Vector3& newWorldPosition, float errorMultiplier) {
 	float allowedSpeedMod = player->getSpeedMultiplierMod();
 	float allowedSpeedBase = player->getRunSpeed();
-	ManagedReference<SceneObject*> parent = player->getParent().get();
+
 	SpeedMultiplierModChanges* changeBuffer = player->getSpeedMultiplierModChanges();
-	Vector3 teleportPoint = teleportPosition.getPosition();
-	uint64 teleportParentID = teleportPosition.getParent();
 
-	if (parent != nullptr && parent->isVehicleObject()) {
-		VehicleObject* vehicle = cast<VehicleObject*>( parent.get());
+	Vector3 lastValidVec = lastValidPosition->getPosition();
+	uint64 lastValidParentParentID = lastValidPosition->getParent();
 
-		allowedSpeedMod = vehicle->getSpeedMultiplierMod();
-		allowedSpeedBase = vehicle->getRunSpeed();
-	} else if (parent != nullptr && parent->isMount()) {
-		Creature* mount = cast<Creature*>( parent.get());
+	if (parent != nullptr) {
+		if (parent->isVehicleObject()) {
+			VehicleObject* vehicle = cast<VehicleObject*>(parent);
 
-		allowedSpeedMod = mount->getSpeedMultiplierMod();
+			allowedSpeedMod = vehicle->getSpeedMultiplierMod();
+			allowedSpeedBase = vehicle->getRunSpeed();
+		} else if (parent->isMount()) {
+			Creature* mount = cast<Creature*>(parent);
 
-		PetManager* petManager = server->getPetManager();
+			allowedSpeedMod = mount->getSpeedMultiplierMod();
 
-		if (petManager != nullptr) {
-			allowedSpeedBase = petManager->getMountedRunSpeed(mount);
+			PetManager* petManager = server->getPetManager();
+
+			if (petManager != nullptr) {
+				allowedSpeedBase = petManager->getMountedRunSpeed(mount);
+			}
 		}
-
 	}
 
 	float maxAllowedSpeed = allowedSpeedMod * allowedSpeedBase;
+	float maxSpeedVariable = (maxAllowedSpeed * errorMultiplier);
 
-	if (parsedSpeed > maxAllowedSpeed * errorMultiplier) {
-		//float delta = abs(parsedSpeed - maxAllowedSpeed);
+#ifdef DEBUG_SPEED_HACK
+	auto speedMsg = player->info(true);
+	speedMsg << "checkPlayerSpeedTest -- parsedSpeed: " << parsedSpeed << " Max Allowed Speed: " << maxSpeedVariable << " Error Multiplier: " << errorMultiplier << endl;
+	speedMsg << "checkPlayerSpeedTest -- Player Run Speed: " << allowedSpeedBase << " Player Run Modifier: " << allowedSpeedMod;
+	speedMsg.flush();
+#endif // DEBUG_SPEED_HACK
 
-		if (changeBuffer->size() == 0) { // no speed changes
-			auto msg = player->info();
-			msg << "max allowed speed should be " << maxAllowedSpeed * errorMultiplier;
-			msg << " parsed " << parsedSpeed;
+	if (parsedSpeed > maxSpeedVariable) {
+		// Outdoors get proper Z to try to prevent getting players stuck in terrain
+		if (lastValidParentParentID == 0) {
+			auto zone = player->getZone();
 
-			msg.flush();
+			if (zone == nullptr) {
+				return false;
+			}
 
-			player->teleport(teleportPoint.getX(), teleportPoint.getZ(), teleportPoint.getY(), teleportParentID);
-
-			return 1;
+			// Proper Z for players being bounced back and stuck in terrain
+			lastValidVec.setZ(zone->getHeight(lastValidVec.getX(), lastValidVec.getY()));
 		}
 
-		SpeedModChange* firstChange = &changeBuffer->get(changeBuffer->size() - 1);
-		const Time* timeStamp = &firstChange->getTimeStamp();
+		if (parsedSpeed > 50.f) {
+			if (parsedSpeed < 150.f) {
+				player->error() << "Player Speed Abnormality - Player: " << player->getDisplayedName() << " ID: " << player->getObjectID() << " Speed Variable: " << parsedSpeed << " Max Allowed Speed: " << maxAllowedSpeed << " Error Multiplier: " << errorMultiplier << " Last Validated World Position: " << lastValidatedWorldPosition.toString()  << " Last Valid Position:" << lastValidVec.toString() << " Last Valid Parent: " << lastValidParentParentID << " New World Position: " << newWorldPosition.toString();
+			} else {
+				player->error() << "Possible Speed Hack Attempt - Player: " << player->getDisplayedName() << " ID: " << player->getObjectID() << " Speed Variable: " << parsedSpeed << " Max Allowed Speed: " << maxAllowedSpeed << " Error Multiplier: " << errorMultiplier << " Last Validated World Position: " << lastValidatedWorldPosition.toString() << " Last Valid Position:" << lastValidVec.toString() << " Last Valid Parent: " << lastValidParentParentID << " New World Position: " << newWorldPosition.toString();
 
-		if (timeStamp->miliDifference() > 2000) { // we already should have lowered the speed, 2 seconds lag
-			auto msg = player->info();
-			msg << "max allowed speed should be " << maxAllowedSpeed * errorMultiplier;
-			msg << " parsed " << parsedSpeed;
+				return false;
+			}
+		}
 
+		if (changeBuffer->size() == 0) { // no speed changes
+#ifdef DEBUG_SPEED_HACK
+			auto msg = player->info(true);
+			msg << "checkPlayerSpeedTest -- FAILED -- Due to speed disparity and changeBuffer size of 0 - Parsed Speed: " << parsedSpeed << " Max Allowed Speed: " << maxSpeedVariable;
 			msg.flush();
+#endif // DEBUG_SPEED_HACK
 
-			player->teleport(teleportPoint.getX(), teleportPoint.getZ(), teleportPoint.getY(), teleportParentID);
+			return false;
+		}
 
-			return 1;
+		SpeedModChange* latestChange = &changeBuffer->get(changeBuffer->size() - 1);
+		const Time* timeStamp = &latestChange->getTimeStamp();
+		int64 timestampDiff = timeStamp->miliDifference();
+
+		// we already should have lowered the speed, 2 seconds lag
+		if (timestampDiff > 2000) {
+#ifdef DEBUG_SPEED_HACK
+			auto msg = player->info(true);
+			msg << "checkPlayerSpeedTest -- FAILED -- Due to speed disparity and no timeStamp differential: " << timestampDiff << " Parsed Speed: " << parsedSpeed << " Max Allowed Speed: " << maxSpeedVariable;
+			msg.flush();
+#endif // DEBUG_SPEED_HACK
+
+			return false;
 		}
 
 		for (int i = 0; i < changeBuffer->size() - 1; ++i) {
 			SpeedModChange* change = &changeBuffer->get(i);
-			//Time timeStamp = change->getTimeStamp();
 
 			float oldSpeedMod = change->getNewSpeed();
 			float allowed = allowedSpeedBase * oldSpeedMod * errorMultiplier;
 
 			if (allowed >= parsedSpeed) {
-				return 0; // no hack detected
+#ifdef DEBUG_SPEED_HACK
+				player->info() << "checkPlayerSpeedTest -- PASSED";
+#endif
+
+				return true; // no hack detected
 			}
 
-			if (allowed > maxAllowedSpeed)
+			if (allowed > maxAllowedSpeed) {
 				maxAllowedSpeed = allowed;
+			}
 		}
 
-		auto msg = player->info();
-		msg << "max allowed speed should be " << maxAllowedSpeed;
-		msg << " parsed " << parsedSpeed;
-		msg << " changeBufferSize: " << changeBuffer->size();
-
+#ifdef DEBUG_SPEED_HACK
+		auto msg = player->info(true);
+		msg << "checkPlayerSpeedTest -- FAILED -- Max Allowed Speed: " << maxAllowedSpeed << " Parsed Speed: " << parsedSpeed << " changeBufferSize: " << changeBuffer->size();
 		msg.flush();
+#endif // DEBUG_SPEED_HACK
 
-		player->teleport(teleportPoint.getX(), teleportPoint.getZ(), teleportPoint.getY(), teleportParentID);
-
-		return 1;
+		return false;
 	}
 
-	return 0;
+#ifdef DEBUG_SPEED_HACK
+	player->info() << "checkPlayerSpeedTest -- PASSED";
+#endif // DEBUG_SPEED_HACK
+
+	return true;
 }
 
-int PlayerManagerImplementation::checkSpeedHackSecondTest(CreatureObject* player, float newX, float newZ, float newY, uint32 newStamp, SceneObject* newParent) {
-	PlayerObject* ghost = player->getPlayerObject();
+int PlayerManagerImplementation::checkSpeedHackTests(CreatureObject* player, PlayerObject* ghost, ValidatedPosition* lastValidPosition, const Vector3& newPosition, uint32 newStamp, float floorZ, SceneObject* newParent) {
+	if (player == nullptr || ghost == nullptr) {
+		return Transform::INVALID_POSITION;
+	}
 
-	uint32 deltaTime = ghost->getServerMovementTimeDelta();//newStamp - stamp;
+	// newStamp - stamp;
+	uint32 deltaTime = ghost->getServerMovementTimeDelta();
 
-	if (deltaTime < 1000) {
-		player->debug() << "deltaTime hasnt passed yet";
-		return 0;
+	if (deltaTime < DELTA_SPEED_CHECK) {
+#ifdef DEBUG_SPEED_HACK
+		player->info(true)  << "checkSpeedHackTests -- Returning Transform::TIME_VALIDATED due to being below DELTA_SPEED_CHECK -- Delta Time: " << deltaTime;
+#endif // DEBUG_SPEED_HACK
+
+		return Transform::TIME_VALIDATED;
 	}
 
 	uint32 stamp = ghost->getClientLastMovementStamp();
 
 	if (stamp > newStamp) {
-		player->debug() << "older client movement stamp received";
-		return 1;
+#ifdef DEBUG_SPEED_HACK
+		player->info(true)  << "checkSpeedHackTests -- FAILED -- older client movement stamp received";
+#endif // DEBUG_SPEED_HACK
+		return Transform::INVALID_POSITION;
 	}
 
-	Vector3 newWorldPosition(newX, newY, newZ);
-
-	player->debug() << "checkSpeedHackSecondTest newWorldPosition x:" << newWorldPosition.getX() << " z:" << newWorldPosition.getZ() << " y:" << newWorldPosition.getY();
+	auto newWorldPosition(newPosition);
+	auto lastValidatedWorldPosition = lastValidPosition->getWorldPosition(server);
 
 	if (newParent != nullptr) {
 		ManagedReference<SceneObject*> root = newParent->getRootParent();
 
-		if (!root->isBuildingObject())
-			return 1;
+		if (!root->isBuildingObject() && !root->isShipObject()) {
+#ifdef DEBUG_SPEED_HACK
+			player->info()  << "checkSpeedHackTests -- FAILED due to improper root parent type.";
+#endif // DEBUG_SPEED_HACK
+			return Transform::INVALID_POSITION;
+		}
+
+		float newX = newPosition.getX();
+		float newY = newPosition.getY();
 
 		float length = Math::sqrt(newX * newX + newY * newY);
 		float angle = root->getDirection()->getRadians() + atan2(newX, newY);
 
-		newWorldPosition.set(root->getPositionX() + (sin(angle) * length), root->getPositionZ() + newZ, root->getPositionY() + (cos(angle) * length));
+		newWorldPosition.setX(root->getPositionX() + (sin(angle) * length));
+		newWorldPosition.setY(root->getPositionY() + (cos(angle) * length));
+		newWorldPosition.setZ(root->getPositionZ() + newPosition.getZ());
+
+#ifdef DEBUG_SPEED_HACK
+		player->info(true) << "checkSpeedHackTests -- Parent Transform with newWorldPosition: " << newWorldPosition.toString() << " Validated World Position: " << lastValidatedWorldPosition.toString() << " Distance Length = " << length;
+#endif // DEBUG_SPEED_HACK
+	} else {
+		newWorldPosition.setZ(0);
+		lastValidatedWorldPosition.setZ(0.f);
+
+#ifdef DEBUG_SPEED_HACK
+		player->info(true) << "checkSpeedHackTests -- Non-Parent Transform newWorldPosition: " << newWorldPosition.toString() << " Validated World Position: " << lastValidatedWorldPosition.toString();
+#endif // DEBUG_SPEED_HACK
 	}
 
-	player->debug() << "after parent transform newWorldPosition x:" << newWorldPosition.getX() << " z:" << newWorldPosition.getZ() << " y:" << newWorldPosition.getY();
+	float movementDistance = newWorldPosition.distanceTo2d(lastValidatedWorldPosition);
 
-	ValidatedPosition* lastValidatedPosition = ghost->getLastValidatedPosition();
+	if (movementDistance > 1.f && !ghost->isPrivileged()) {
+		float speed = movementDistance / ((float)deltaTime / 1000.f);
 
-	Vector3 lastValidatedWorldPosition = lastValidatedPosition->getWorldPosition(server);
+#ifdef DEBUG_SPEED_HACK
+		player->info(true) << "checkSpeedHackTests -- Next Position Distance: " << movementDistance << " Speed: " << speed << " Delta Time: " << deltaTime;
+#endif // DEBUG_SPEED_HACK
 
-	//ignoring Z untill we have all heightmaps
-	float oldValidZ = lastValidatedWorldPosition.getZ();
-	float oldNewPosZ = newWorldPosition.getZ();
+		ManagedReference<SceneObject*> parent = player->getParent().get();
 
-	lastValidatedWorldPosition.setZ(0);
-	newWorldPosition.setZ(0);
+		float errorVariable = 1.05f + Math::min(0.05f, (speed * 0.00103f));
 
-	float dist = newWorldPosition.distanceTo(lastValidatedWorldPosition);
-
-	if (dist < 1) {
-		player->debug("speed hack distance too small");
-		return 0;
+		// Run speed tests
+		if (!checkPlayerSpeedTest(player, parent, speed, lastValidPosition, lastValidatedWorldPosition, newWorldPosition, errorVariable)) {
+			return Transform::INVALID_POSITION;
+		}
 	}
 
-	float speed = dist / (float) deltaTime * 1000.f;
-
-	/*if (oldNewPosZ > oldValidZ) {
-		float heightDist = oldNewPosZ - oldValidZ;
-
-		//if (heightDist > speed) {
-			StringBuffer msg;
-			msg << " heightDist:" << heightDist << " speed:" << speed << " terrain neg:" << player->getSlopeModPercent();
-			player->info(msg.toString(), true);
-		//}
-	}*/
-
-	//lastValidatedPosition->set(newWorldPosition.getX(), oldNewPosZ, newWorldPosition.getY());
-
-	player->debug() << "distancia recorreguda " << dist << " a una velocitat " << speed;
-
-	int ret = checkSpeedHackFirstTest(player, speed, *lastValidatedPosition, 1.5f);
-
-	if (ret == 0) {
-		lastValidatedPosition->setPosition(newX, newZ, newY);
-
-		if (newParent != nullptr)
-			lastValidatedPosition->setParent(newParent->getObjectID());
-		else
-			lastValidatedPosition->setParent(0);
-
-		ghost->updateServerLastMovementStamp();
-
-		if (ghost->isOnLoadScreen())
-			ghost->setOnLoadScreen(false);
-
-		ghost->incrementSessionMovement(dist);
+	if (ghost->isOnLoadScreen()) {
+		ghost->setOnLoadScreen(false);
 	}
 
-	return ret;
+	ghost->incrementSessionMovement(movementDistance);
+
+#ifdef DEBUG_SPEED_HACK
+	player->info(true) << "checkSpeedHackTests -- PASSED -- Distance: " << movementDistance;
+#endif // DEBUG_SPEED_HACK
+
+	return Transform::FULL_VALIDATED;
 }
 
 void PlayerManagerImplementation::lootAll(CreatureObject* player, CreatureObject* ai) {
@@ -3526,7 +4224,7 @@ void PlayerManagerImplementation::lootAll(CreatureObject* player, CreatureObject
 	if (!ai->isDead() || player->isDead())
 		return;
 
-	SceneObject* creatureInventory = ai->getSlottedObject("inventory");
+	SceneObject* creatureInventory = ai->getInventory();
 
 	if (creatureInventory == nullptr)
 		return;
@@ -3558,7 +4256,7 @@ void PlayerManagerImplementation::lootAll(CreatureObject* player, CreatureObject
 
 	ai->notifyObservers(ObserverEventType::LOOTCREATURE, player, 0);
 
-	SceneObject* playerInventory = player->getSlottedObject("inventory");
+	SceneObject* playerInventory = player->getInventory();
 
 	if (playerInventory == nullptr)
 		return;
@@ -3616,7 +4314,7 @@ void PlayerManagerImplementation::addInsurableItemsRecursive(SceneObject* obj, S
 
 		TangibleObject* item = cast<TangibleObject*>( object);
 
-		if (item == nullptr || item->hasAntiDecayKit())
+		if (item == nullptr || item->hasAntiDecayKit() || item->isJediRobe() || item->isUnionRing() || !item->isInsurable())
 			continue;
 
 		if (!(item->getOptionsBitmask() & OptionBitmask::INSURED) && (item->isArmorObject() || item->isWearableObject())) {
@@ -3650,7 +4348,7 @@ SortedVector<ManagedReference<SceneObject*> > PlayerManagerImplementation::getIn
 		if (container->isTangibleObject()) {
 			TangibleObject* item = cast<TangibleObject*>( container);
 
-			if (item == nullptr || item->hasAntiDecayKit())
+			if (item == nullptr || item->hasAntiDecayKit() || item->isJediRobe() || item->isUnionRing() || !item->isInsurable())
 				continue;
 
 			if (!(item->getOptionsBitmask() & OptionBitmask::INSURED) && (item->isArmorObject() || item->isWearableObject())) {
@@ -3664,6 +4362,37 @@ SortedVector<ManagedReference<SceneObject*> > PlayerManagerImplementation::getIn
 	}
 
 	return insurableItems;
+}
+
+SortedVector<ManagedReference<SceneObject*> > PlayerManagerImplementation::getInventoryItemsOfType(CreatureObject* player, int mask) {
+	SortedVector<ManagedReference<SceneObject*> > matchedItems;
+	matchedItems.setNoDuplicateInsertPlan();
+
+	if (player == nullptr)
+		return matchedItems;
+
+	SceneObject* inventory = player->getInventory();
+
+	if ( inventory == nullptr )
+		return matchedItems;
+
+	for (int j = 0; j < inventory->getContainerObjectsSize(); j++) {
+		SceneObject* item = inventory->getContainerObject(j);
+
+		if (!item->isTangibleObject())
+			continue;
+
+		TangibleObject* tano = cast<TangibleObject*>( item);
+
+		if (tano == nullptr )
+			continue;
+
+		if ( (tano -> getGameObjectType()) & mask ) {
+			matchedItems.put(tano);
+		}
+	}
+
+	return matchedItems;
 }
 
 int PlayerManagerImplementation::calculatePlayerLevel(CreatureObject* player) {
@@ -3731,7 +4460,7 @@ CraftingStation* PlayerManagerImplementation::getNearbyCraftingStation(CreatureO
 	//Locker locker(zone);
 
 	CloseObjectsVector* vec = (CloseObjectsVector*) player->getCloseObjects();
-	SortedVector<QuadTreeEntry*> closeObjects(vec->size(), 10);
+	SortedVector<TreeEntry*> closeObjects(vec->size(), 10);
 	vec->safeCopyTo(closeObjects);
 
 	for (int i = 0; i < closeObjects.size(); ++i) {
@@ -3769,7 +4498,9 @@ CraftingStation* PlayerManagerImplementation::getNearbyCraftingStation(CreatureO
 			}
 			// check the droid
 			station = droid->getCraftingStation(type);
-			if (station != nullptr && droid->hasPower()) {
+
+			// As per Mantis 8285 the droid does not need to be charged to use the crafting station - H
+			if (station != nullptr/* && droid->hasPower()*/) {
 				return station;
 			}
 		}
@@ -3809,6 +4540,7 @@ String PlayerManagerImplementation::banAccount(PlayerObject* admin, Account* acc
 	String escapedReason = reason;
 	Database::escapeString(escapedReason);
 
+#ifndef WITH_SWGREALMS_API
 	try {
 		StringBuffer query;
 		query << "INSERT INTO account_bans values (NULL, " << account->getAccountID() << ", " << admin->getAccountID() << ", now(), " << (uint64)time(0) + seconds << ", '" << escapedReason << "');";
@@ -3819,16 +4551,34 @@ String PlayerManagerImplementation::banAccount(PlayerObject* admin, Account* acc
 	}
 
 	Locker locker(account);
-
 	account->setBanReason(reason);
-	account->setBanExpires(System::getMiliTime() + seconds * 1000);
+	account->setBanExpires(time(0) + seconds);
 	account->setBanAdmin(admin->getAccountID());
+#else // WITH_SWGREALMS_API
+	// SWGRealms API implementation
+	String errorMessage;
+	auto swgRealmsAPI = SWGRealmsAPI::instance();
+	uint64 expiresTimestamp = (uint64)time(0) + seconds;
+
+	if (swgRealmsAPI != nullptr && swgRealmsAPI->banAccountBlocking(
+			account->getAccountID(), admin->getAccountID(), expiresTimestamp, escapedReason, errorMessage)) {
+		// API ban succeeded - update local account object
+		Locker locker(account);
+		account->setBanReason(reason);
+		account->setBanExpires(expiresTimestamp);
+		account->setBanAdmin(admin->getAccountID());
+	} else {
+		error() << "SWGRealms API banAccountBlocking failed for accountID " << account->getAccountID()
+			<< ": " << errorMessage << " (fail-closed, NOT falling back to MySQL)";
+		return "Failed to ban account: " + errorMessage;
+	}
+#endif // WITH_SWGREALMS_API
 
 	StringBuffer banResult;
 
 	Time expireTime;
 
-	expireTime.addMiliTime(seconds * 1000);
+	expireTime.addMiliTime((uint64)seconds * 1000);
 
 	banResult << "Account \"" + account->getUsername() + "\" successfully banned until " << expireTime.getFormattedTime() + " server time";
 
@@ -3874,6 +4624,7 @@ String PlayerManagerImplementation::unbanAccount(PlayerObject* admin, Account* a
 	String escapedReason = reason;
 	Database::escapeString(escapedReason);
 
+#ifndef WITH_SWGREALMS_API
 	try {
 		StringBuffer query;
 		query << "UPDATE account_bans SET expires = UNIX_TIMESTAMP(), reason = '" << escapedReason << "'  WHERE account_id = " << account->getAccountID() << " and expires > UNIX_TIMESTAMP();";
@@ -3888,8 +4639,29 @@ String PlayerManagerImplementation::unbanAccount(PlayerObject* admin, Account* a
 	account->setBanReason(reason);
 
 	return "Account Successfully Unbanned";
+#else // WITH_SWGREALMS_API
+	// SWGRealms API implementation
+	String errorMessage;
+	auto swgRealmsAPI = SWGRealmsAPI::instance();
+
+	if (swgRealmsAPI != nullptr && swgRealmsAPI->unbanAccountBlocking(
+			account->getAccountID(), escapedReason, errorMessage)) {
+		// API unban succeeded - update local account object
+		Locker locker(account);
+		account->setBanExpires(System::getMiliTime());
+		account->setBanReason(reason);
+
+		return "Account Successfully Unbanned";
+	}
+
+	// API failed
+	error() << "SWGRealms API unbanAccountBlocking failed for accountID " << account->getAccountID()
+		<< ": " << errorMessage << " (fail-closed, NOT falling back to MySQL)";
+	return "Failed to unban account: " + errorMessage;
+#endif // WITH_SWGREALMS_API
 }
 
+#ifndef WITH_SWGREALMS_API
 String PlayerManagerImplementation::banFromGalaxy(PlayerObject* admin, Account* account, const uint32 galaxy, uint32 seconds, const String& reason) {
 
 	if (admin == nullptr || !admin->isPrivileged())
@@ -3964,7 +4736,82 @@ String PlayerManagerImplementation::banFromGalaxy(PlayerObject* admin, Account* 
 
 	return "Successfully Banned from Galaxy";
 }
+#else // WITH_SWGREALMS_API
+String PlayerManagerImplementation::banFromGalaxy(PlayerObject* admin, Account* account, const uint32 galaxy, uint32 seconds, const String& reason) {
 
+	if (admin == nullptr || !admin->isPrivileged())
+		return "";
+
+	if (account == nullptr)
+		return "Account Not Found";
+
+	String escapedReason = reason;
+	Database::escapeString(escapedReason);
+
+	// Use SWGRealms API
+	String errorMessage;
+	auto swgRealmsAPI = SWGRealmsAPI::instance();
+	uint64 expiresTimestamp = (uint64)time(0) + seconds;
+
+	if (swgRealmsAPI != nullptr && swgRealmsAPI->banFromGalaxyBlocking(
+			account->getAccountID(), galaxy, admin->getAccountID(), expiresTimestamp, escapedReason, errorMessage)) {
+
+		// API ban succeeded - update local account object
+		Locker locker(account);
+
+		Time current;
+		Time expires;
+		expires.addMiliTime(seconds*10000);
+
+		Reference<GalaxyBanEntry*> ban = new GalaxyBanEntry();
+		ban->setAccountID(account->getAccountID());
+		ban->setBanAdmin(admin->getAccountID());
+		ban->setGalaxyID(galaxy);
+		ban->setCreationDate(current);
+		ban->setBanExpiration(expires);
+		ban->setBanReason(reason);
+
+		account->addGalaxyBan(ban, galaxy);
+
+		// Kick characters if on current galaxy
+		try {
+			if (server->getGalaxyID() == galaxy) {
+				Reference<const CharacterList*> characters = account->getCharacterList();
+
+				for (int i = 0; i < characters->size(); ++i) {
+					const CharacterListEntry* entry = &characters->get(i);
+					if (entry->getGalaxyID() == galaxy) {
+						ManagedReference<CreatureObject*> player = getPlayer(entry->getFirstName());
+						if (player != nullptr) {
+							clearOwnedStructuresPermissions(player);
+
+							if (player->isOnline()) {
+								player->sendMessage(new LogoutMessage());
+								ManagedReference<ZoneClientSession*> session = player->getClient();
+								if (session != nullptr)
+									session->disconnect(true);
+							}
+						}
+					}
+				}
+			} else {
+				return "Successfully Banned from Galaxy, but cannot kick characters because Galaxy is not your current galaxy.";
+			}
+		} catch(Exception& e) {
+			return "Successfully Banned from Galaxy, but error kicking characters. " + e.getMessage();
+		}
+
+		return "Successfully Banned from Galaxy";
+	}
+
+	// API failed
+	error() << "SWGRealms API banFromGalaxyBlocking failed for accountID " << account->getAccountID()
+			<< ", galaxy " << galaxy << ": " << errorMessage;
+	return "Failed to ban from galaxy: " + errorMessage;
+}
+#endif // WITH_SWGREALMS_API
+
+#ifndef WITH_SWGREALMS_API
 String PlayerManagerImplementation::unbanFromGalaxy(PlayerObject* admin, Account* account, const uint32 galaxy, const String& reason) {
 
 	if (admin == nullptr || !admin->isPrivileged())
@@ -3991,6 +4838,38 @@ String PlayerManagerImplementation::unbanFromGalaxy(PlayerObject* admin, Account
 
 	return "Successfully Unbanned from Galaxy";
 }
+#else // WITH_SWGREALMS_API
+String PlayerManagerImplementation::unbanFromGalaxy(PlayerObject* admin, Account* account, const uint32 galaxy, const String& reason) {
+
+	if (admin == nullptr || !admin->isPrivileged())
+		return "";
+
+	if (account == nullptr)
+		return "Account Not Found";
+
+	String escapedReason = reason;
+	Database::escapeString(escapedReason);
+
+	// Use SWGRealms API
+	String errorMessage;
+	auto swgRealmsAPI = SWGRealmsAPI::instance();
+
+	if (swgRealmsAPI != nullptr && swgRealmsAPI->unbanFromGalaxyBlocking(
+			account->getAccountID(), galaxy, escapedReason, errorMessage)) {
+
+		// API unban succeeded - update local account object
+		Locker locker(account);
+		account->removeGalaxyBan(galaxy);
+
+		return "Successfully Unbanned from Galaxy";
+	}
+
+	// API failed
+	error() << "SWGRealms API unbanFromGalaxyBlocking failed for accountID " << account->getAccountID()
+			<< ", galaxy " << galaxy << ": " << errorMessage;
+	return "Failed to unban from galaxy: " + errorMessage;
+}
+#endif // WITH_SWGREALMS_API
 
 String PlayerManagerImplementation::banCharacter(PlayerObject* admin, Account* account, const String& name, const uint32 galaxyID, uint32 seconds, const String& reason) {
 
@@ -4000,6 +4879,7 @@ String PlayerManagerImplementation::banCharacter(PlayerObject* admin, Account* a
 	if (account == nullptr)
 		return "Account Not Found";
 
+#ifndef WITH_SWGREALMS_API
 	String escapedReason = reason;
 	Database::escapeString(escapedReason);
 
@@ -4014,6 +4894,20 @@ String PlayerManagerImplementation::banCharacter(PlayerObject* admin, Account* a
 	} catch(Exception& e) {
 		return "Exception banning character: " + e.getMessage();
 	}
+#else // WITH_SWGREALMS_API
+	auto swgRealmsAPI = SWGRealmsAPI::instance();
+	if (swgRealmsAPI == nullptr) {
+		return "SWGRealms API not available";
+	}
+
+	uint64 expiresTimestamp = time(nullptr) + seconds;
+	String errorMessage;
+
+	if (!swgRealmsAPI->banCharacterBlocking(account->getAccountID(), galaxyID, name, admin->getAccountID(),
+	                                         expiresTimestamp, reason, errorMessage)) {
+		return "Exception banning character: " + errorMessage;
+	}
+#endif // WITH_SWGREALMS_API
 
 	Locker locker(account);
 
@@ -4067,6 +4961,7 @@ String PlayerManagerImplementation::unbanCharacter(PlayerObject* admin, Account*
 	if (account == nullptr)
 		return "Account Not Found";
 
+#ifndef WITH_SWGREALMS_API
 	String escapedReason = reason;
 	Database::escapeString(escapedReason);
 
@@ -4081,6 +4976,18 @@ String PlayerManagerImplementation::unbanCharacter(PlayerObject* admin, Account*
 	} catch(Exception& e) {
 		return "Exception banning character: " + e.getMessage();
 	}
+#else // WITH_SWGREALMS_API
+	auto swgRealmsAPI = SWGRealmsAPI::instance();
+	if (swgRealmsAPI == nullptr) {
+		return "SWGRealms API not available";
+	}
+
+	String errorMessage;
+
+	if (!swgRealmsAPI->unbanCharacterBlocking(account->getAccountID(), galaxyID, name, reason, errorMessage)) {
+		return "Exception unbanning character: " + errorMessage;
+	}
+#endif // WITH_SWGREALMS_API
 
 	Locker locker(account);
 	CharacterListEntry *entry = account->getCharacterBan(galaxyID, name);
@@ -4528,6 +5435,10 @@ void PlayerManagerImplementation::proposeUnity( CreatureObject* askingPlayer, Cr
 	// All checks passed
 	//
 
+	if (askingPlayer->getPosture() != CreaturePosture::CROUCHED) {
+		askingPlayer->setPosture(CreaturePosture::CROUCHED);
+	}
+
 	Locker rlocker( askingPlayer, respondingPlayer );
 
 	// Initialize session
@@ -4628,7 +5539,7 @@ void PlayerManagerImplementation::acceptUnity( CreatureObject* respondingPlayer)
 	}
 
 	// Check for a ring in player's inventory
-	ManagedReference<SceneObject*> inventory = respondingPlayer->getSlottedObject("inventory");
+	ManagedReference<SceneObject*> inventory = respondingPlayer->getInventory();
 	if (inventory == nullptr) {
 		respondingPlayer->sendSystemMessage("@unity:wed_error"); // "An error has occurred during the unity process."
 		askingPlayer->sendSystemMessage("@unity:wed_error"); // "An error has occurred during the unity process."
@@ -4636,46 +5547,65 @@ void PlayerManagerImplementation::acceptUnity( CreatureObject* respondingPlayer)
 		return;
 	}
 
-	bool hasRing = false;
+	ManagedReference<WearableObject*> wearable = nullptr;
+	Vector<WearableObject*> rings;
+
+	// Check proposal target for unequipped applicable rings
 	for (int i = 0; i < inventory->getContainerObjectsSize(); i++) {
-		ManagedReference<WearableObject*> wearable = cast<WearableObject*>(inventory->getContainerObject(i).get());
-		if (wearable != nullptr && wearable->getGameObjectType() == SceneObjectType::RING && !wearable->isEquipped()) {
-			hasRing = true;
+		wearable = cast<WearableObject*>(inventory->getContainerObject(i).get());
+
+		if (wearable != nullptr && wearable->getGameObjectType() == SceneObjectType::RING && !wearable->isNoTrade()) {
+			rings.add(wearable);
+		}
+	}
+
+	// Check equipped items for applicable rings
+	VectorMap<String, ManagedReference<SceneObject* > > slotted;
+	respondingPlayer->getSlottedObjects(slotted);
+
+	for (int i = 0; i < slotted.size(); ++i) {
+		SceneObject* object = slotted.get(i);
+
+		if (object != nullptr && object->isWearableObject() && object->getGameObjectType() == SceneObjectType::RING && !object->isNoTrade()) {
+			wearable = cast<WearableObject*>(object);
+
+			if (wearable != nullptr) {
+				rings.add(wearable);
+			}
 		}
 	}
 
 	// No ring found
-	if (!hasRing) {
+	if (rings.size() <= 0) {
 		askingPlayer->sendSystemMessage("@unity:accept_fail"); // "Your proposal target has no ring to offer in return."
 		respondingPlayer->sendSystemMessage("@unity:no_ring"); // "You cannot accept a unity proposal without a ring to offer."
 		cancelProposeUnitySession(respondingPlayer, askingPlayer);
 		return;
-	}
+	} else {
+		// Build and send list box for ring selection
+		ManagedReference<SuiListBox*> box = new SuiListBox(respondingPlayer, SuiWindowType::SELECT_UNITY_RING, SuiListBox::HANDLETWOBUTTON);
+		box->setCallback(new SelectUnityRingSuiCallback(server));
+		box->setPromptText("@unity:ring_prompt"); // "Select the ring you would like to offer, in return, for your unity."
+		box->setPromptTitle("Select Unity Ring");
+		box->setOkButton(true, "@ok");
+		box->setCancelButton(true, "@cancel");
 
-	// Build and send list box for ring selection
-	ManagedReference<SuiListBox*> box = new SuiListBox(respondingPlayer, SuiWindowType::SELECT_UNITY_RING, SuiListBox::HANDLETWOBUTTON);
-	box->setCallback(new SelectUnityRingSuiCallback(server));
-	box->setPromptText("@unity:ring_prompt"); // "Select the ring you would like to offer, in return, for your unity."
-	box->setPromptTitle("Select Unity Ring");
-	box->setOkButton(true, "@ok");
-	box->setCancelButton(true, "@cancel");
+		for (int i = 0; i < rings.size(); i++) {
+			WearableObject* ring = rings.get(i);
 
-	for (int i = 0; i < inventory->getContainerObjectsSize(); i++) {
-		ManagedReference<WearableObject*> wearable = cast<WearableObject*>(inventory->getContainerObject(i).get());
-		if (wearable != nullptr && wearable->getGameObjectType() == SceneObjectType::RING && !wearable->isEquipped() && !wearable->isNoTrade()) {
-			String itemName = wearable->getDisplayedName();
-			box->addMenuItem(itemName, wearable->getObjectID());
+			if (ring != nullptr) {
+				String itemName = ring->getDisplayedName();
+				box->addMenuItem(itemName, ring->getObjectID());
+			}
 		}
+
+		box->setUsingObject(respondingPlayer);
+		respondingPlayer->getPlayerObject()->addSuiBox(box);
+		respondingPlayer->sendMessage(box->generateMessage());
 	}
-
-	box->setUsingObject(respondingPlayer);
-	respondingPlayer->getPlayerObject()->addSuiBox(box);
-	respondingPlayer->sendMessage(box->generateMessage());
-
 }
 
 void PlayerManagerImplementation::completeUnity( CreatureObject* respondingPlayer, unsigned long long respondingPlayerRingId) {
-
 	if (respondingPlayer == nullptr )
 		return;
 
@@ -4705,9 +5635,10 @@ void PlayerManagerImplementation::completeUnity( CreatureObject* respondingPlaye
 		return;
 	}
 
-	// Find selected ring
-	ManagedReference<SceneObject*> respondingPlayerInventory = respondingPlayer->getSlottedObject("inventory");
-	ManagedReference<SceneObject*> askingPlayerInventory = askingPlayer->getSlottedObject("inventory");
+	// Check if Asking and Responding players Inventories are null
+	ManagedReference<SceneObject*> respondingPlayerInventory = respondingPlayer->getInventory();
+	ManagedReference<SceneObject*> askingPlayerInventory = askingPlayer->getInventory();
+
 	if (respondingPlayerInventory == nullptr || askingPlayerInventory == nullptr) {
 		respondingPlayer->sendSystemMessage("@unity:wed_error"); // "An error has occurred during the unity process."
 		askingPlayer->sendSystemMessage("@unity:wed_error"); // "An error has occurred during the unity process."
@@ -4715,47 +5646,101 @@ void PlayerManagerImplementation::completeUnity( CreatureObject* respondingPlaye
 		return;
 	}
 
-	// Find responder's ring
 	ManagedReference<WearableObject*> wearable = nullptr;
-	ManagedReference<WearableObject*> respondingRing = nullptr;
+	ManagedReference<WearableObject*> responderRing = nullptr;
+
+	// Find responder's ring -- unequipped items
 	for (int i = 0; i < respondingPlayerInventory->getContainerObjectsSize(); i++) {
 		wearable = cast<WearableObject*>(respondingPlayerInventory->getContainerObject(i).get());
-		if (wearable != nullptr && wearable->getObjectID() == respondingPlayerRingId && !wearable->isEquipped()) {
-			respondingRing = wearable;
+		if (wearable != nullptr && wearable->getObjectID() == respondingPlayerRingId) {
+			responderRing = wearable;
 			break;
 		}
 	}
 
-	// Find asker's ring
+	// If responderRing is null, check equipped items
+	if (responderRing == nullptr) {
+		VectorMap<String, ManagedReference<SceneObject* > > slotted;
+		respondingPlayer->getSlottedObjects(slotted);
+
+		for (int i = 0; i < slotted.size(); ++i) {
+			SceneObject* responderObject = slotted.get(i);
+
+			if (responderObject != nullptr && responderObject->isWearableObject() && responderObject->getGameObjectType() == SceneObjectType::RING) {
+				wearable = cast<WearableObject*>(responderObject);
+
+				if (wearable != nullptr && wearable->getObjectID() == respondingPlayerRingId) {
+					responderRing = wearable;
+					break;
+				}
+			}
+		}
+	}
+
+	// Find asker's ring -- unequipped items
 	wearable = nullptr;
-	ManagedReference<WearableObject*> askingRing = nullptr;
+	ManagedReference<WearableObject*> askerRing = nullptr;
 	for (int i = 0; i < askingPlayerInventory->getContainerObjectsSize(); i++) {
 		wearable = cast<WearableObject*>(askingPlayerInventory->getContainerObject(i).get());
-		if (wearable != nullptr && wearable->getObjectID() == proposeUnitySession->getAskingPlayerRing() && !wearable->isEquipped()) {
-			askingRing = wearable;
+		if (wearable != nullptr && wearable->getObjectID() == proposeUnitySession->getAskingPlayerRing()) {
+			askerRing = wearable;
 			break;
+		}
+	}
+
+	// If askerRing is null, check equipped items
+	if (askerRing == nullptr) {
+		VectorMap<String, ManagedReference<SceneObject* > > slotted;
+		askingPlayer->getSlottedObjects(slotted);
+
+		for (int i = 0; i < slotted.size(); ++i) {
+			SceneObject* askingObject = slotted.get(i);
+
+			if (askingObject != nullptr && askingObject->isWearableObject() && askingObject->getGameObjectType() == SceneObjectType::RING) {
+				wearable = cast<WearableObject*>(askingObject);
+
+				if (wearable != nullptr && wearable->getObjectID() == proposeUnitySession->getAskingPlayerRing()) {
+					askerRing = wearable;
+					break;
+				}
+			}
 		}
 	}
 
 
 	// Rings not found
-	if (respondingRing == nullptr || askingRing == nullptr) {
+	if (responderRing == nullptr) {
 		askingPlayer->sendSystemMessage("@unity:accept_fail"); // "Your proposal target has no ring to offer in return."
 		respondingPlayer->sendSystemMessage("@unity:no_ring"); // "You cannot accept a unity proposal without a ring to offer."
 		cancelProposeUnitySession(respondingPlayer, askingPlayer);
 		return;
+	} else if (askerRing == nullptr) {
+		respondingPlayer->sendSystemMessage("@unity:accept_fail"); // "Your proposal target has no ring to offer in return."
+		askingPlayer->sendSystemMessage("@unity:no_ring"); // "You cannot accept a unity proposal without a ring to offer."
+		cancelProposeUnitySession(respondingPlayer, askingPlayer);
+		return;
 	}
 
-	// Exchange rings
+	// Exchange rings, set Insured and set as Union Ring
 	ManagedReference<ObjectController*> objectController = server->getObjectController();
-	if (objectController->transferObject(askingRing, respondingPlayerInventory, -1, true, true)) { // Allow overflow
-		askingRing->sendDestroyTo(askingPlayer);
-		respondingPlayerInventory->broadcastObject(askingRing, true);
+	if (objectController->transferObject(askerRing, respondingPlayerInventory, -1, true, true)) { // Allow overflow
+		Locker aringlock(askerRing);
+		askerRing->sendDestroyTo(askingPlayer);
+
+		respondingPlayerInventory->broadcastObject(askerRing, true);
+
+		askerRing->setOptionsBitmask(OptionBitmask::INSURED);
+		askerRing->setUnionRing(true);
 	}
 
-	if (objectController->transferObject(respondingRing, askingPlayerInventory, -1, true, true)) { // Allow overflow
-		respondingRing->sendDestroyTo(respondingPlayer);
-		askingPlayerInventory->broadcastObject(respondingRing, true);
+	if (objectController->transferObject(responderRing, askingPlayerInventory, -1, true, true)) { // Allow overflow
+		Locker rringlock(responderRing);
+		responderRing->sendDestroyTo(respondingPlayer);
+
+		askingPlayerInventory->broadcastObject(responderRing, true);
+
+		responderRing->setOptionsBitmask(OptionBitmask::INSURED);
+		responderRing->setUnionRing(true);
 	}
 
 	// Set married
@@ -4824,6 +5809,50 @@ void PlayerManagerImplementation::grantDivorce(CreatureObject* player) {
 	if (playerGhost == nullptr || !playerGhost->isMarried())
 		return;
 
+	// Get & check players inventory
+	ManagedReference<SceneObject*> playerInventory = player->getInventory();
+
+	if (playerInventory == nullptr) {
+		return;
+	}
+
+	// Check for unionRing and set false
+	ManagedReference<WearableObject*> wearable = nullptr;
+	ManagedReference<WearableObject*> ring = nullptr;
+
+	// Unequipped items
+	for (int i = 0; i < playerInventory->getContainerObjectsSize(); i++) {
+		wearable = cast<WearableObject*>(playerInventory->getContainerObject(i).get());
+		if (wearable != nullptr && wearable->isUnionRing()) {
+			ring = wearable;
+			break;
+		}
+	}
+
+	// If ring is null, check equipped items
+	if (ring == nullptr) {
+		VectorMap<String, ManagedReference<SceneObject* > > slotted;
+		player->getSlottedObjects(slotted);
+
+		for (int i = 0; i < slotted.size(); ++i) {
+			SceneObject* askingObject = slotted.get(i);
+
+			if (askingObject != nullptr && askingObject->isWearableObject() && askingObject->getGameObjectType() == SceneObjectType::RING) {
+				wearable = cast<WearableObject*>(askingObject);
+
+				if (wearable != nullptr && wearable->isUnionRing()) {
+					ring = wearable;
+					break;
+				}
+			}
+		}
+	}
+
+	if (ring != nullptr) {
+		Locker lock(ring);
+		ring->setUnionRing(false);
+	}
+
 	// Find spouse
 	CreatureObject* spouse = getPlayer(playerGhost->getSpouseName());
 
@@ -4847,6 +5876,47 @@ void PlayerManagerImplementation::grantDivorce(CreatureObject* player) {
 		msg.setTO(spouse->getFirstName());
 		player->sendSystemMessage(msg);
 
+		// Get spouses inventory
+		ManagedReference<SceneObject*> spouseInventory = spouse->getInventory();
+
+		if (spouseInventory != nullptr) {
+			ring = nullptr;
+			wearable = nullptr;
+
+			// Check for Union Ring
+			for (int i = 0; i < spouse->getContainerObjectsSize(); i++) {
+				wearable = cast<WearableObject*>(spouseInventory->getContainerObject(i).get());
+				if (wearable != nullptr && wearable->isUnionRing()) {
+					ring = wearable;
+					break;
+				}
+			}
+
+			// If ring is null, check equipped items
+			if (ring == nullptr) {
+				VectorMap<String, ManagedReference<SceneObject* > > slotted;
+				spouse->getSlottedObjects(slotted);
+
+				for (int i = 0; i < slotted.size(); ++i) {
+					SceneObject* askingObject = slotted.get(i);
+
+					if (askingObject != nullptr && askingObject->isWearableObject() && askingObject->getGameObjectType() == SceneObjectType::RING) {
+						wearable = cast<WearableObject*>(askingObject);
+
+						if (wearable != nullptr && wearable->isUnionRing()) {
+							ring = wearable;
+							break;
+						}
+					}
+				}
+			}
+
+			if (ring != nullptr) {
+				Locker srlock(ring);
+				ring->setUnionRing(false);
+			}
+		}
+
 	} else {
 		// If spouse player is null (perhaps it's been deleted), we can still remove the spouse from the current player
 		msg.setTO(playerGhost->getSpouseName());
@@ -4857,14 +5927,14 @@ void PlayerManagerImplementation::grantDivorce(CreatureObject* player) {
 }
 
 void PlayerManagerImplementation::claimVeteranRewards(CreatureObject* player) {
-
 	if (player == nullptr || !player->isPlayerCreature() )
 		return;
 
-	PlayerObject* playerGhost = player->getPlayerObject();
+	PlayerObject* ghost = player->getPlayerObject();
 
 	// Get account
-	ManagedReference<Account*> account = playerGhost->getAccount();
+	ManagedReference<Account*> account = ghost->getAccount();
+
 	if (account == nullptr )
 		return;
 
@@ -4875,7 +5945,8 @@ void PlayerManagerImplementation::claimVeteranRewards(CreatureObject* player) {
 	player->sendSystemMessage(timeActiveMsg );
 
 	// Verify player is eligible for a reward
-	int milestone = getEligibleMilestone( playerGhost, account );
+	int milestone = getEligibleMilestone(ghost, account);
+
 	if (milestone < 0) {
 		player->sendSystemMessage("@veteran:not_eligible"); // You are not currently eligible for a veteran reward.
 		return;
@@ -4893,39 +5964,41 @@ void PlayerManagerImplementation::claimVeteranRewards(CreatureObject* player) {
 
 	// Build and SUI list box of rewards
 	ManagedReference<SuiListBox*> box = new SuiListBox(player, SuiWindowType::SELECT_VETERAN_REWARD, SuiListBox::HANDLETWOBUTTON);
+
 	box->setCallback(new SelectVeteranRewardSuiCallback(server));
 	box->setPromptText("@veteran_new:choice_description" ); // You may choose one of the items listed below. This item will be placed in your inventory.
 	box->setPromptTitle("@veteran_new:item_grant_box_title"); // Reward
 	box->setOkButton(true, "@ok");
 	box->setCancelButton(true, "@cancel");
 
-	for ( int i = 0; i < veteranRewards.size(); i++) {
-
+	for (int i = 0; i < veteranRewards.size(); i++) {
 		// Any rewards at or below current milestone are eligible
 		VeteranReward reward = veteranRewards.get(i);
-		if (reward.getMilestone() <= milestone) {
 
-			// Filter out one-time rewards already claimed
-			if (reward.isOneTime() && playerGhost->hasChosenVeteranReward(reward.getTemplateFile())) {
-				continue;
-			}
+		//info(true) << "Reward: " << reward.getTemplateFile() << " Player Milestone: " << milestone << " Reward Milestone: " << reward.getMilestone();
 
-			SharedObjectTemplate* rewardTemplate = TemplateManager::instance()->getTemplate(reward.getTemplateFile().hashCode());
-			if (rewardTemplate != nullptr) {
-				if (reward.getDescription().isEmpty()) {
-					box->addMenuItem(rewardTemplate->getDetailedDescription(), i);
-				}
-				else{
-					box->addMenuItem(reward.getDescription(), i);
-				}
+		if (reward.getMilestone() > milestone)
+			continue;
+
+		// Filter out one-time rewards already claimed
+		if (reward.isOneTime() && ghost->hasChosenVeteranReward(reward.getTemplateFile())) {
+			continue;
+		}
+
+		SharedObjectTemplate* rewardTemplate = TemplateManager::instance()->getTemplate(reward.getTemplateFile().hashCode());
+
+		if (rewardTemplate != nullptr) {
+			if (reward.getDescription().isEmpty()) {
+				box->addMenuItem(rewardTemplate->getDetailedDescription(), i);
+			} else {
+				box->addMenuItem(reward.getDescription(), i);
 			}
 		}
 	}
 
 	box->setUsingObject(nullptr);
-	playerGhost->addSuiBox(box);
+	ghost->addSuiBox(box);
 	player->sendMessage(box->generateMessage());
-
 }
 
 void PlayerManagerImplementation::cancelVeteranRewardSession(CreatureObject* player) {
@@ -4933,7 +6006,6 @@ void PlayerManagerImplementation::cancelVeteranRewardSession(CreatureObject* pla
 }
 
 void PlayerManagerImplementation::confirmVeteranReward(CreatureObject* player, int itemIndex) {
-
 	if (player == nullptr || !player->isPlayerCreature()) {
 		return;
 	}
@@ -4945,8 +6017,8 @@ void PlayerManagerImplementation::confirmVeteranReward(CreatureObject* player, i
 	}
 
 	// Get account
-	PlayerObject* playerGhost = player->getPlayerObject();
-	ManagedReference<Account*> account = playerGhost->getAccount();
+	PlayerObject* ghost = player->getPlayerObject();
+	ManagedReference<Account*> account = ghost->getAccount();
 	if (account == nullptr) {
 		player->sendSystemMessage("@veteran:reward_error"); //	The reward could not be granted.
 		cancelVeteranRewardSession(player);
@@ -4955,6 +6027,7 @@ void PlayerManagerImplementation::confirmVeteranReward(CreatureObject* player, i
 
 	// Check session
 	ManagedReference<VeteranRewardSession*> rewardSession = player->getActiveSession(SessionFacadeType::VETERANREWARD).castTo<VeteranRewardSession*>();
+
 	if (rewardSession == nullptr) {
 		player->sendSystemMessage("@veteran:reward_error"); //	The reward could not be granted.
 		return;
@@ -4962,7 +6035,7 @@ void PlayerManagerImplementation::confirmVeteranReward(CreatureObject* player, i
 
 	VeteranReward reward = veteranRewards.get(itemIndex);
 
-	if (reward.isOneTime() && playerGhost->hasChosenVeteranReward(reward.getTemplateFile())) {
+	if (reward.isOneTime() && ghost->hasChosenVeteranReward(reward.getTemplateFile())) {
 		player->sendSystemMessage("@veteran:reward_error"); //	The reward could not be granted.
 		cancelVeteranRewardSession(player);
 		return;
@@ -4979,12 +6052,11 @@ void PlayerManagerImplementation::confirmVeteranReward(CreatureObject* player, i
 		suibox->setOkButton(true, "@yes");
 		suibox->setCancelButton(true, "@no");
 
-		playerGhost->addSuiBox(suibox);
+		ghost->addSuiBox(suibox);
 		player->sendMessage(suibox->generateMessage());
 	} else {
 		generateVeteranReward(player);
 	}
-
 }
 
 void PlayerManagerImplementation::generateVeteranReward(CreatureObject* player) {
@@ -4993,8 +6065,10 @@ void PlayerManagerImplementation::generateVeteranReward(CreatureObject* player) 
 	}
 
 	// Get account
-	PlayerObject* playerGhost = player->getPlayerObject();
-	ManagedReference<Account*> account = playerGhost->getAccount();
+	auto ghost = player->getPlayerObject();
+
+	ManagedReference<Account*> account = ghost->getAccount();
+
 	if (account == nullptr) {
 		player->sendSystemMessage("@veteran:reward_error"); //	The reward could not be granted.
 		cancelVeteranRewardSession(player);
@@ -5003,6 +6077,7 @@ void PlayerManagerImplementation::generateVeteranReward(CreatureObject* player) 
 
 	// Check session
 	ManagedReference<VeteranRewardSession*> rewardSession = player->getActiveSession(SessionFacadeType::VETERANREWARD).castTo<VeteranRewardSession*>();
+
 	if (rewardSession == nullptr) {
 		player->sendSystemMessage("@veteran:reward_error"); //	The reward could not be granted.
 		return;
@@ -5012,8 +6087,10 @@ void PlayerManagerImplementation::generateVeteranReward(CreatureObject* player) 
 	// (prevent claiming while multi-logged)
 
 	bool milestoneClaimed = false;
-	if (!playerGhost->getChosenVeteranReward(rewardSession->getMilestone() ).isEmpty() )
+
+	if (!ghost->getChosenVeteranReward(rewardSession->getMilestone()).isEmpty()) {
 		milestoneClaimed = true;
+	}
 
 	if (milestoneClaimed) {
 		player->sendSystemMessage("@veteran:reward_error"); //	The reward could not be granted.
@@ -5022,7 +6099,8 @@ void PlayerManagerImplementation::generateVeteranReward(CreatureObject* player) 
 	}
 
 	// Generate item
-	SceneObject* inventory = player->getSlottedObject("inventory");
+	SceneObject* inventory = player->getInventory();
+
 	if (inventory == nullptr) {
 		player->sendSystemMessage("@veteran:reward_error"); //	The reward could not be granted.
 		cancelVeteranRewardSession(player);
@@ -5031,6 +6109,7 @@ void PlayerManagerImplementation::generateVeteranReward(CreatureObject* player) 
 
 	VeteranReward reward = veteranRewards.get(rewardSession->getSelectedRewardIndex());
 	Reference<SceneObject*> rewardSceno = server->createObject(reward.getTemplateFile().hashCode(), 1);
+
 	if (rewardSceno == nullptr) {
 		player->sendSystemMessage("@veteran:reward_error"); //	The reward could not be granted.
 		cancelVeteranRewardSession(player);
@@ -5056,19 +6135,23 @@ void PlayerManagerImplementation::generateVeteranReward(CreatureObject* player) 
 	// Record reward in all characters registered to the account
 	GalaxyAccountInfo* accountInfo = account->getGalaxyAccountInfo(player->getZoneServer()->getGalaxyName());
 
-	accountInfo->addChosenVeteranReward(rewardSession->getMilestone(), reward.getTemplateFile());
+	// sorosuub_space_yacht_deed
+	if (reward.isJtlReward()) {
+		accountInfo->addChosenVeteranReward(1, reward.getTemplateFile());
+	} else {
+		accountInfo->addChosenVeteranReward(rewardSession->getMilestone(), reward.getTemplateFile());
+	}
 
 	cancelVeteranRewardSession(player);
 
 	// If player is eligible for another reward, kick off selection
-	if (getEligibleMilestone(playerGhost, account ) >= 0) {
+	if (getEligibleMilestone(ghost, account ) >= 0) {
 		player->enqueueCommand(STRING_HASHCODE("claimveteranreward"), 0, 0, "");
 	}
 }
 
-int PlayerManagerImplementation::getEligibleMilestone(PlayerObject *playerGhost, Account* account) {
-
-	if (account == nullptr || playerGhost == nullptr )
+int PlayerManagerImplementation::getEligibleMilestone(PlayerObject *ghost, Account* account) {
+	if (account == nullptr || ghost == nullptr )
 		return -1;
 
 	int accountAge = account->getAgeInDays();
@@ -5082,7 +6165,8 @@ int PlayerManagerImplementation::getEligibleMilestone(PlayerObject *playerGhost,
 	// Return the first milestone for which the player is eligible and has not already claimed
 	for (int i = 0; i < veteranRewardMilestones.size(); i++) {
 		milestone = veteranRewardMilestones.get(i);
-		if (accountAge >= milestone && playerGhost->getChosenVeteranReward(milestone).isEmpty()) {
+
+		if (accountAge >= milestone && ghost->getChosenVeteranReward(milestone).isEmpty()) {
 			return milestone;
 		}
 	}
@@ -5091,7 +6175,7 @@ int PlayerManagerImplementation::getEligibleMilestone(PlayerObject *playerGhost,
 	milestone += veteranRewardAdditionalMilestones;
 
 	while (accountAge >= milestone) {
-		if (playerGhost->getChosenVeteranReward(milestone).isEmpty()) {
+		if (ghost->getChosenVeteranReward(milestone).isEmpty()) {
 			return milestone;
 		}
 
@@ -5103,7 +6187,6 @@ int PlayerManagerImplementation::getEligibleMilestone(PlayerObject *playerGhost,
 }
 
 int PlayerManagerImplementation::getFirstIneligibleMilestone(PlayerObject *playerGhost, Account* account) {
-
 	if (account == nullptr || playerGhost == nullptr )
 		return -1;
 
@@ -5189,6 +6272,13 @@ int PlayerManagerImplementation::getOnlineCharCount(unsigned int accountId) {
 void PlayerManagerImplementation::disconnectAllPlayers() {
 	Locker locker(&onlineMapMutex);
 
+	info(true) << "Disconnecting " << onlineZoneClientMap.size() << " players.";
+
+	Time now, last_rpt;
+	Timer profile;
+	int countDisconnected = 0;
+
+	profile.start();
 	HashTableIterator<uint32, Vector<Reference<ZoneClientSession*> > > iter = onlineZoneClientMap.iterator();
 
 	while (iter.hasNext()) {
@@ -5207,16 +6297,31 @@ void PlayerManagerImplementation::disconnectAllPlayers() {
 						Locker plocker(player);
 						ghost->setLinkDead(true);
 						ghost->disconnect(true, true);
+						++countDisconnected;
 					}
 				}
 			}
+
+			now.updateToCurrentTime();
+			int delta = now.getTime() - last_rpt.getTime();
+
+			if (delta > 5) {
+				last_rpt.updateToCurrentTime();
+				auto elapsedMs = profile.elapsedToNow() / 1000000;
+				auto ps = countDisconnected / (elapsedMs / 1000.0f);
+				info(true) << "Disconnected " << commas << countDisconnected << " players (" << ps << "/s)";
+			}
 		}
 	}
+
+	auto elapsedMs = Math::max((uint64)1, profile.stopMs());
+	auto ps = countDisconnected / (elapsedMs / 1000.0f);
+	info(true) << "Finished disconnecting " << commas << countDisconnected << " players (" << ps << "/s)";
 }
 
 bool PlayerManagerImplementation::shouldRescheduleCorpseDestruction(CreatureObject* player, CreatureObject* ai) {
 	if (player == nullptr || ai == nullptr)
-		return false;
+		return true;
 
 	if (!player->isPlayerCreature()) {
 		return true;
@@ -5397,6 +6502,7 @@ void PlayerManagerImplementation::cleanupCharacters() {
 }
 
 bool PlayerManagerImplementation::shouldDeleteCharacter(uint64 characterID, int galaxyID) {
+#ifndef WITH_SWGREALMS_API
 	const String query = "SELECT * FROM characters WHERE character_oid = " + String::valueOf(characterID) + " AND galaxy_id = " + String::valueOf(galaxyID);
 
 	try {
@@ -5418,6 +6524,18 @@ bool PlayerManagerImplementation::shouldDeleteCharacter(uint64 characterID, int 
 		error() << "database error " << err.getMessage();
 		return false;
 	}
+#else // WITH_SWGREALMS_API
+	auto swgRealmsAPI = SWGRealmsAPI::instance();
+	if (swgRealmsAPI == nullptr) {
+		return false;  // Can't verify, don't delete
+	}
+
+	String errorMessage;
+	auto character = swgRealmsAPI->getCharacterBlocking(characterID, galaxyID, errorMessage);
+
+	// Return true (delete) if character not found (orphan in BerkeleyDB)
+	return character.is_null() || character.size() == 0;
+#endif // WITH_SWGREALMS_API
 }
 
 bool PlayerManagerImplementation::doBurstRun(CreatureObject* player, float hamModifier, float cooldownModifier) {
@@ -5673,7 +6791,6 @@ VectorMap<String, int> PlayerManagerImplementation::generateAdminList() {
 	Locker locker(&guard);
 
 	VectorMap<String, int> players;
-
 	HashTable<String, uint64> names = nameMap->getNames();
 	HashTableIterator<String, uint64> iter = names.iterator();
 
@@ -5783,19 +6900,27 @@ void PlayerManagerImplementation::doPvpDeathRatingUpdate(CreatureObject* player,
 	int frsXpAdjustment = 0;
 	bool throttleOnly = true;
 
+	bool accountVictimList = ConfigManager::instance()->getBool("PlayerManager.accountVictimList", false);
+
 	for (int i = 0; i < threatMap->size(); ++i) {
 		ThreatMapEntry* entry = &threatMap->elementAt(i).getValue();
-		CreatureObject* attacker = threatMap->elementAt(i).getKey();
+		TangibleObject* attacker = threatMap->elementAt(i).getKey();
 
 		if (entry == nullptr || attacker == nullptr || attacker == player || !attacker->isPlayerCreature())
 			continue;
 
-		PlayerObject* attackerGhost = attacker->getPlayerObject();
+		CreatureObject* attackerCreo = attacker->asCreatureObject();
+
+		if (attackerCreo == nullptr) {
+			continue;
+		}
+
+		PlayerObject* attackerGhost = attackerCreo->getPlayerObject();
 
 		if (attackerGhost == nullptr)
 			continue;
 
-		Locker crossLock(attacker, player);
+		Locker crossLock(attackerCreo, player);
 
 		if (!allowSameAccountPvpRatingCredit && ghost->getAccountID() == attackerGhost->getAccountID())
 			continue;
@@ -5810,13 +6935,19 @@ void PlayerManagerImplementation::doPvpDeathRatingUpdate(CreatureObject* player,
 
 		if (highDamageAmount == 0 || entry->getTotalDamage() > highDamageAmount) {
 			highDamageAmount = entry->getTotalDamage();
-			highDamageAttacker = attacker;
+			highDamageAttacker = attackerCreo;
 		}
 
-		if (attackerGhost->hasOnVictimList(player->getObjectID())) {
+		uint64 victimId = player->getObjectID();
+
+		if (accountVictimList) {
+			victimId = ghost->getAccountID();
+		}
+
+		if (attackerGhost->hasOnVictimList(victimId)) {
 			String stringFile;
 
-			if (attacker->getSpecies() == CreatureObject::TRANDOSHAN)
+			if (attackerCreo->getSpecies() == CreatureObject::TRANDOSHAN)
 				stringFile = "rating_throttle_trandoshan_winner";
 			else
 				stringFile = "rating_throttle_winner";
@@ -5824,16 +6955,16 @@ void PlayerManagerImplementation::doPvpDeathRatingUpdate(CreatureObject* player,
 			StringIdChatParameter toAttacker;
 			toAttacker.setStringId("pvp_rating", stringFile);
 			toAttacker.setTT(player->getFirstName());
-			toAttacker.setTU(attacker->getObjectID());
+			toAttacker.setTU(attackerCreo->getObjectID());
 			toAttacker.setDI(curAttackerRating);
 
-			attacker->sendSystemMessage(toAttacker);
+			attackerCreo->sendSystemMessage(toAttacker);
 			continue;
 		}
 
 		if (defenderPvpRating <= PlayerObject::PVP_RATING_FLOOR) {
 			String stringFile;
-			if (attacker->getSpecies() == CreatureObject::TRANDOSHAN)
+			if (attackerCreo->getSpecies() == CreatureObject::TRANDOSHAN)
 				stringFile = "rating_floor_trandoshan_winner";
 			else
 				stringFile = "rating_floor_winner";
@@ -5843,17 +6974,17 @@ void PlayerManagerImplementation::doPvpDeathRatingUpdate(CreatureObject* player,
 			toAttacker.setTT(player->getFirstName());
 			toAttacker.setDI(curAttackerRating);
 
-			attacker->sendSystemMessage(toAttacker);
+			attackerCreo->sendSystemMessage(toAttacker);
 		}
 
 		float damageContribution = (float) entry->getTotalDamage() / totalDamage;
 
-		if (frsManager != nullptr && frsManager->isFrsEnabled() && frsManager->isValidFrsBattle(attacker, player)) {
-			int attackerFrsXp = frsManager->calculatePvpExperienceChange(attacker, player, damageContribution, false);
-			int victimFrsXp = frsManager->calculatePvpExperienceChange(attacker, player, damageContribution, true);
+		if (frsManager != nullptr && frsManager->isFrsEnabled() && frsManager->isValidFrsBattle(attackerCreo, player)) {
+			int attackerFrsXp = frsManager->calculatePvpExperienceChange(attackerCreo, player, damageContribution, false);
+			int victimFrsXp = frsManager->calculatePvpExperienceChange(attackerCreo, player, damageContribution, true);
 			frsXpAdjustment += victimFrsXp;
 
-			ManagedReference<CreatureObject*> attackerRef = attacker;
+			ManagedReference<CreatureObject*> attackerRef = attackerCreo;
 			if (attackerFrsXp > 0) {
 				Core::getTaskManager()->executeTask([attackerRef, frsManager, attackerFrsXp] () {
 					Locker locker(attackerRef);
@@ -5863,7 +6994,7 @@ void PlayerManagerImplementation::doPvpDeathRatingUpdate(CreatureObject* player,
 			}
 		}
 
-		attackerGhost->addToVictimList(player->getObjectID());
+		attackerGhost->addToVictimList(victimId);
 		throttleOnly = false;
 
 		if (defenderPvpRating > PlayerObject::PVP_RATING_FLOOR) {
@@ -5893,7 +7024,7 @@ void PlayerManagerImplementation::doPvpDeathRatingUpdate(CreatureObject* player,
 			String stringFile;
 
 			int randNum = System::random(2) + 1;
-			if (attacker->getSpecies() == CreatureObject::TRANDOSHAN)
+			if (attackerCreo->getSpecies() == CreatureObject::TRANDOSHAN)
 				stringFile = "trandoshan_win" + String::valueOf(randNum);
 			else
 				stringFile = "win" + String::valueOf(randNum);
@@ -5903,7 +7034,7 @@ void PlayerManagerImplementation::doPvpDeathRatingUpdate(CreatureObject* player,
 			toAttacker.setTT(player->getFirstName());
 			toAttacker.setDI(newRating);
 
-			attacker->sendSystemMessage(toAttacker);
+			attackerCreo->sendSystemMessage(toAttacker);
 		}
 	}
 
@@ -6266,6 +7397,14 @@ void PlayerManagerImplementation::logOnlinePlayers(bool onlyWho) {
 		logfileLock.release();
 
 		int LogSum = countOnline + countAccounts + countPlayers + countnullptrClient + countnullptrCreature + countnullptrGhost + countDistinctIPs;
+
+		auto statisticsManager = StatisticsManager::instance();
+
+		if (statisticsManager != nullptr) {
+			statisticsManager->setAccountsCount(countAccounts);
+			statisticsManager->setOnlineCount(countOnline);
+			statisticsManager->setDistinctIPsCount(countDistinctIPs);
+		}
 
 		// Throttle to no more often than once per 5s and only if something to report
 		if (lastOnlinePlayerLogMsg.miliDifference() >= 5000 && LogSum != onlinePlayerLogSum) {

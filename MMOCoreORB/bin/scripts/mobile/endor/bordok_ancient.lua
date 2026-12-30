@@ -20,7 +20,7 @@ bordok_ancient = Creature:new {
 	boneAmount = 125,
 	milkType = "milk_wild",
 	milk = 135,
-	tamingChance = 0,
+	tamingChance = 0.05,
 	ferocity = 0,
 	pvpBitmask = ATTACKABLE,
 	creatureBitmask = PACK,
@@ -28,6 +28,7 @@ bordok_ancient = Creature:new {
 	diet = HERBIVORE,
 
 	templates = {"object/mobile/bordok_hue.iff"},
+	controlDeviceTemplate = "object/intangible/pet/bordok_hue.iff",
 	hues = { 0, 1, 2, 3, 4, 5, 6, 7 },
 	scale = 1.2,
 	lootGroups = {},

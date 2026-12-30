@@ -19,7 +19,7 @@ torton_pygmy_matriarch = Creature:new {
 	boneType = "bone_mammal",
 	boneAmount = 700,
 	milk = 0,
-	tamingChance = 0,
+	tamingChance = 0.05,
 	ferocity = 9,
 	pvpBitmask = AGGRESSIVE + ATTACKABLE + ENEMY,
 	creatureBitmask = PACK + HERD + KILLER,
@@ -27,6 +27,7 @@ torton_pygmy_matriarch = Creature:new {
 	diet = CARNIVORE,
 
 	templates = {"object/mobile/torton_hue.iff"},
+	controlDeviceTemplate = "object/intangible/pet/torton_hue.iff",
 	hues = { 0, 1, 2, 3, 4, 5, 6, 7 },
 	scale = .6,
 	lootGroups = {},

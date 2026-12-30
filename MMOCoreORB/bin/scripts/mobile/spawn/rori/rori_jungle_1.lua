@@ -334,6 +334,15 @@ rori_jungle_1 = {
 			size = 25,
 		},
 		{
+			lairTemplateName = "rori_voracious_patriarch_lair_neutral_large",
+			spawnLimit = 1,
+			minDifficulty = 45,
+			maxDifficulty = 500,
+			numberToSpawn = 15,
+			weighting = 20,
+			size = 25,
+		},
+		{
 			lairTemplateName = "rori_rorgungan_town_neutral_large_theater",
 			spawnLimit = -1,
 			minDifficulty = 45,

@@ -69,7 +69,7 @@ object_draft_schematic_clothing_clothing_pants_nightsister_01 = object_draft_sch
 	contribution = {100, 100, 100},
 
 
-	targetTemplate = "object/tangible/wearables/pants/clothing_nightsister_pants_s01.iff",
+	targetTemplate = "object/tangible/wearables/pants/nightsister_pants_s01.iff",
 
 	additionalTemplates = {
 	}

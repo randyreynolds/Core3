@@ -149,7 +149,7 @@ Core3 = {
 	------TRE config------
 	TrePath = "/home/swgemu/Desktop/SWGEmu",
 	TreFiles = {
-		"patch_ns_pants01.tre",
+		"patch_ns_pants01d.tre",
 		"test.tre",
 		"default_patch.tre",
 		"patch_sku1_14_00.tre",

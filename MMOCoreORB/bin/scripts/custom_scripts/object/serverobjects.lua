@@ -74,3 +74,17 @@ includeFile("../custom_scripts/object/armor/armor_kashyyykian_black_mtn_bicep_r_
 includeFile("../custom_scripts/object/armor/armor_kashyyykian_black_mtn_bracer_l_camo.lua")
 includeFile("../custom_scripts/object/armor/armor_kashyyykian_black_mtn_bracer_r_camo.lua")
 includeFile("../custom_scripts/object/armor/armor_kashyyykian_black_mtn_leggings_camo.lua")
+
+-- Two-handed lightsaber hilts
+includeFile("../custom_scripts/object/weapons/saber_two_handed_treen.lua")
+includeFile("../custom_scripts/object/weapons/saber_two_handed_mysterious.lua")
+includeFile("../custom_scripts/object/weapons/saber_two_handed_sidious.lua")
+includeFile("../custom_scripts/object/weapons/saber_two_handed_soldier.lua")
+includeFile("../custom_scripts/object/weapons/saber_two_handed_republic.lua")
+includeFile("../custom_scripts/object/weapons/saber_two_handed_wanderer.lua")
+includeFile("../custom_scripts/object/weapons/saber_two_handed_ancient.lua")
+includeFile("../custom_scripts/object/weapons/saber_two_handed_duelist.lua")
+includeFile("../custom_scripts/object/weapons/saber_two_handed_outlaw.lua")
+includeFile("../custom_scripts/object/weapons/saber_two_handed_scion.lua")
+includeFile("../custom_scripts/object/weapons/saber_two_handed_student.lua")
+includeFile("../custom_scripts/object/weapons/saber_two_handed_zealot.lua")

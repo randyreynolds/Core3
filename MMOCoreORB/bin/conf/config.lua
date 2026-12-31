@@ -149,7 +149,7 @@ Core3 = {
 	------TRE config------
 	TrePath = "/home/swgemu/Desktop/SWGEmu",
 	TreFiles = {
-		"patch_custom_crafting04.tre",
+		"patch_custom_crafting05.tre",
 		"test.tre",
 		"default_patch.tre",
 		"patch_sku1_14_00.tre",

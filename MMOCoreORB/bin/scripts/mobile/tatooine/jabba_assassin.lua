@@ -34,6 +34,12 @@ jabba_assassin = Creature:new {
 			groups = {
 				{group = "jabba_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "landspeeder_desert_skiff_schematic_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

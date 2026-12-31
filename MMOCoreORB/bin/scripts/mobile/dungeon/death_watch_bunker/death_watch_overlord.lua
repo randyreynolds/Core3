@@ -48,6 +48,12 @@ death_watch_overlord = Creature:new {
 				{group = "speederbike_barc_schematic_group", chance = 10000000}
 			},
 			lootChance = 500000
+		},
+		{
+			groups = {
+				{group = "vehicle_basilisk_schematic_group", chance = 10000000}
+			},
+			lootChance = 200000
 		}
 	},
 

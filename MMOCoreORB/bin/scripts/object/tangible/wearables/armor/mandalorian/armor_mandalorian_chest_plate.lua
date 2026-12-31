@@ -112,7 +112,19 @@ object_tangible_wearables_armor_mandalorian_armor_mandalorian_chest_plate = obje
 	heat = 58,
 	cold = 0,
 	acid = 58,
-	lightSaber = 0
+	lightSaber = 0,
+
+	-- Crafting values. Crafted pieces get the fixed stats above, with blast (special type 4) as the special protection.
+	-- The special effectiveness maximum must differ from its minimum, or the server uses armor_effectiveness instead.
+	numberExperimentalProperties = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
+	experimentalProperties = {"XX", "XX", "XX", "XX", "XX", "XX", "XX", "XX", "XX", "XX", "XX", "XX", "XX"},
+	experimentalWeights = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
+	experimentalGroupTitles = {"null", "null", "null", "null", "null", "null", "null", "null", "null", "null", "null", "null", "null"},
+	experimentalSubGroupTitles = {"null", "null", "null", "hit_points", "armor_effectiveness", "armor_integrity", "armor_health_encumbrance", "armor_action_encumbrance", "armor_mind_encumbrance", "armor_rating", "armor_special_type", "armor_special_effectiveness", "armor_special_integrity"},
+	experimentalMin = {0, 0, 0, 1000, 58, 40000, 233, 96, 50, 1, 4, 65, 0},
+	experimentalMax = {0, 0, 0, 1000, 58, 40000, 233, 96, 50, 1, 4, 65.5, 0},
+	experimentalPrecision = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+	experimentalCombineType = {0, 0, 4, 1, 1, 1, 1, 1, 1, 4, 4, 4, 1},
 }
 
 ObjectTemplates:addTemplate(object_tangible_wearables_armor_mandalorian_armor_mandalorian_chest_plate, "object/tangible/wearables/armor/mandalorian/armor_mandalorian_chest_plate.iff")

@@ -32,6 +32,12 @@ tusken_king = Creature:new {
 			groups = {
 				{group = "tusken_raider_tier_4", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "canister_massiff_group", chance = 10000000}
+			},
+			lootChance = 300000
 		}
 	},
 

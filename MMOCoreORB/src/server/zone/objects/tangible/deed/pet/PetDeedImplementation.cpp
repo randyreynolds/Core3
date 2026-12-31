@@ -30,6 +30,13 @@
 #include "server/zone/objects/creature/events/SampleDeedTask.h"
 #include "server/zone/managers/crafting/labratories/Genetics.h"
 
+// Looted pet deeds have no DNA, the pet is created with the stats of its mobile template
+static bool usesMobileStats(SharedObjectTemplate* templateData) {
+	PetDeedTemplate* deedData = dynamic_cast<PetDeedTemplate*>(templateData);
+
+	return deedData != nullptr && deedData->usesMobileStats();
+}
+
 void PetDeedImplementation::loadTemplateData(SharedObjectTemplate* templateData) {
 	DeedImplementation::loadTemplateData(templateData);
 	PetDeedTemplate* deedData = dynamic_cast<PetDeedTemplate*>(templateData);
@@ -43,6 +50,15 @@ void PetDeedImplementation::loadTemplateData(SharedObjectTemplate* templateData)
 
 void PetDeedImplementation::fillAttributeList(AttributeListMessage* alm, CreatureObject* object) {
 	DeedImplementation::fillAttributeList(alm, object);
+
+	if (usesMobileStats(getObjectTemplate())) {
+		Reference<CreatureTemplate*> mobileStats = CreatureTemplateManager::instance()->getTemplate(mobileTemplate.hashCode());
+
+		if (mobileStats != nullptr)
+			alm->insertAttribute("challenge_level", mobileStats->getLevel());
+
+		return;
+	}
 
 	alm->insertAttribute("challenge_level", level);
 	alm->insertAttribute("creature_health", health);
@@ -236,6 +252,10 @@ int PetDeedImplementation::calculatePetLevel() {
 }
 
 void PetDeedImplementation::updateCraftingValues(CraftingValues* values, bool firstUpdate) {
+	// Called by the loot manager without a manufacture schematic, there is nothing to calculate
+	if (usesMobileStats(getObjectTemplate()))
+		return;
+
 	ManagedReference<ManufactureSchematic*> manufact = values->getManufactureSchematic();
 	float clFactor = 0;
 
@@ -388,13 +408,13 @@ void PetDeedImplementation::fillObjectMenuResponse(ObjectMenuResponse* menuRespo
 	if (isASubChildOf(player))
 		menuResponse->addRadialMenuItem(20, 3, "@pet/pet_menu:menu_tame");
 	// Bio engineers can sample a deed
-	if (player->hasSkill("outdoors_bio_engineer_novice") && isASubChildOf(player))
+	if (player->hasSkill("outdoors_bio_engineer_novice") && isASubChildOf(player) && !usesMobileStats(getObjectTemplate()))
 		menuResponse->addRadialMenuItem(21, 3, "@sui:harvest_dna");
 }
 
 int PetDeedImplementation::handleObjectMenuSelect(CreatureObject* player, byte selectedID) {
 	if (selectedID == 21) {
-		if (generated || !player->hasSkill("outdoors_bio_engineer_novice") || !isASubChildOf(player))
+		if (generated || !player->hasSkill("outdoors_bio_engineer_novice") || !isASubChildOf(player) || usesMobileStats(getObjectTemplate()))
 			return 1;
 
 		if (player->isRidingMount()) {
@@ -463,12 +483,22 @@ int PetDeedImplementation::handleObjectMenuSelect(CreatureObject* player, byte s
 			}
 		}
 
+		const bool mobileStats = usesMobileStats(getObjectTemplate());
+		int petLevel = level;
+
+		if (mobileStats) {
+			Reference<CreatureTemplate*> statsTemplate = CreatureTemplateManager::instance()->getTemplate(mobileTemplate.hashCode());
+
+			if (statsTemplate != nullptr)
+				petLevel = statsTemplate->getLevel();
+		}
+
 		// Can the player control it
 		ManagedReference<PlayerObject*> ghost = player->getPlayerObject();
 
 		int currentlySpawned = 0;
 		int spawnedLevel = 0;
-		int cLevel = level;
+		int cLevel = petLevel;
 		int maxPets = player->getSkillMod("keep_creature");
 		int maxLevelofPets = player->getSkillMod("tame_level");
 
@@ -507,8 +537,8 @@ int PetDeedImplementation::handleObjectMenuSelect(CreatureObject* player, byte s
 
 		bool isVicious = petTemplate->getPvpBitmask() & ObjectFlag::AGGRESSIVE;
 
-		if (level > 10 || isVicious) {
-			if (!player->hasSkill("outdoors_creaturehandler_novice") || (level > maxLevelofPets)) {
+		if (petLevel > 10 || isVicious) {
+			if (!player->hasSkill("outdoors_creaturehandler_novice") || (petLevel > maxLevelofPets)) {
 				player->sendSystemMessage("@pet/pet_menu:sys_lack_skill"); // You lack the skill to be able to tame that creature.
 				return 1;
 			}
@@ -549,9 +579,15 @@ int PetDeedImplementation::handleObjectMenuSelect(CreatureObject* player, byte s
 			return 1;
 		}
 
-		pet->setPetDeed(_this.getReferenceUnsafeStaticCast());
+		// Without a deed reference the pet keeps the stats and name of its mobile template
+		if (!mobileStats)
+			pet->setPetDeed(_this.getReferenceUnsafeStaticCast());
+
 		pet->loadTemplateData(petTemplate);
-		pet->setCustomObjectName(StringIdManager::instance()->getStringId(*pet->getObjectName()), true);
+
+		if (!mobileStats)
+			pet->setCustomObjectName(StringIdManager::instance()->getStringId(*pet->getObjectName()), true);
+
 		pet->createChildObjects();
 		pet->setBaby(false);
 
@@ -572,6 +608,9 @@ int PetDeedImplementation::handleObjectMenuSelect(CreatureObject* player, byte s
 		controlDevice->setGrowthStage(1);
 		controlDevice->updateStatus(1);
 
+		if (mobileStats)
+			controlDevice->setCustomObjectName(pet->getCustomObjectName(), false);
+
 		if (!datapad->transferObject(controlDevice, -1)) {
 			controlDevice->destroyObjectFromDatabase(true);
 			return 1;
@@ -591,7 +630,7 @@ int PetDeedImplementation::handleObjectMenuSelect(CreatureObject* player, byte s
 		// Copy color customization from deed to pet for pet hue
 		CustomizationVariables* customVars = getCustomizationVariables();
 
-		if (customVars != nullptr) {
+		if (customVars != nullptr && !mobileStats) {
 			int hueVal = 0;
 
 			for (int i = 0; i < customVars->size(); ++i) {
@@ -613,6 +652,11 @@ int PetDeedImplementation::handleObjectMenuSelect(CreatureObject* player, byte s
 		}
 
 		generated = true;
+
+		// The pet does not refer to this deed, so it is no longer needed
+		if (mobileStats)
+			destroyObjectFromDatabase(true);
+
 		player->sendSystemMessage("@pet/pet_menu:device_added"); // "A control device has been added to your datapad."
 		return 0;
 	}

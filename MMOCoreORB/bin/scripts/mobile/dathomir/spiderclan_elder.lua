@@ -34,6 +34,12 @@ spiderclan_elder = Creature:new {
 			groups = {
 				{group = "spider_nightsister_tier_5", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "ep3_loot_pestilence_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

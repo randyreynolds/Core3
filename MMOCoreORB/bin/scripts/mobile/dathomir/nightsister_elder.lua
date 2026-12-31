@@ -34,6 +34,12 @@ nightsister_elder = Creature:new {
 			groups = {
 				{group = "nightsister_tier_5", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "ep3_loot_soulstinger_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

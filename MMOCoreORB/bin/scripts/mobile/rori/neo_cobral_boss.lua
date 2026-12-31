@@ -37,6 +37,12 @@ neo_cobral_boss = Creature:new {
 			groups = {
 				{group = "cobral_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "ep3_loot_dragoneye_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

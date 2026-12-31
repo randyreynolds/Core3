@@ -35,6 +35,12 @@ storm_commando = Creature:new {
 			groups = {
 				{group = "imperial_stormtrooper_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "ep3_loot_corellian_group", chance = 10000000}
+			},
+			lootChance = 10000
 		}
 	},
 

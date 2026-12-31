@@ -34,6 +34,12 @@ nightsister_protector = Creature:new {
 			groups = {
 				{group = "nightsister_tier_4", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "ep3_loot_strike_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

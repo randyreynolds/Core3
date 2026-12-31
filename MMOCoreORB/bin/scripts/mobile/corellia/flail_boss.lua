@@ -38,6 +38,12 @@ flail_boss = Creature:new {
 			groups = {
 				{group = "flail_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "canister_bolotaur_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

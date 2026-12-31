@@ -47,7 +47,7 @@ object_weapon_ranged_rifle_ep3_rifle_naktra_crystal = object_weapon_ranged_rifle
 	xpType = "combat_rangedspecialize_rifle",
 
 	-- See http://www.ocdsoft.com/files/certifications.xls
-	certificationsRequired = { "cert_rifle_beam" },
+	certificationsRequired = { "cert_rifle_e11" },
 	-- See http://www.ocdsoft.com/files/accuracy.xls
 	creatureAccuracyModifiers = { "rifle_accuracy" },
 

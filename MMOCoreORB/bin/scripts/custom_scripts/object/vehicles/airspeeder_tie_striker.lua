@@ -8,7 +8,8 @@ ObjectTemplates:addClientTemplate(object_mobile_vehicle_shared_airspeeder_tie_st
 object_mobile_vehicle_airspeeder_tie_striker = object_mobile_vehicle_shared_airspeeder_tie_striker:new {
 	templateType = VEHICLE,
 	decayRate = 15, -- Damage tick per decay cycle
-	decayCycle = 600 -- Time in seconds per cycle
+	decayCycle = 600, -- Time in seconds per cycle
+	hoverHeight = 125 -- Height while ridden; other vehicles use 5
 }
 
 ObjectTemplates:addTemplate(object_mobile_vehicle_airspeeder_tie_striker, "object/mobile/vehicle/airspeeder_tie_striker.iff")

@@ -8,6 +8,7 @@
 #include "server/zone/objects/scene/SceneObject.h"
 #include "server/zone/objects/intangible/ControlDevice.h"
 #include "templates/creature/SharedCreatureObjectTemplate.h"
+#include "templates/creature/VehicleObjectTemplate.h"
 #include "server/zone/packets/object/DataTransform.h"
 #include "server/zone/packets/creature/CreatureObjectDeltaMessage3.h"
 
@@ -218,6 +219,13 @@ public:
 		// Remove gallop from mounts
 		if (vehicle->hasBuff(gallopCRC)) {
 			removeMountBuffs(vehicle);
+		}
+
+		// Aircraft land when the rider gets off, so that they can be reached again
+		auto vehicleTemplate = dynamic_cast<VehicleObjectTemplate*>(vehicle->getObjectTemplate());
+
+		if (vehicleTemplate != nullptr && vehicleTemplate->getHoverHeight() > 0) {
+			vehicle->setCustomizationVariable("/private/index_hover_height", VehicleObjectTemplate::LANDED_HOVER_HEIGHT, true);
 		}
 
 		// Store Jetpack

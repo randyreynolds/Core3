@@ -4,12 +4,15 @@
 #include "templates/creature/SharedCreatureObjectTemplate.h"
 
 class VehicleObjectTemplate : public SharedCreatureObjectTemplate {
-	int decayRate, decayCycle;
+	int decayRate, decayCycle, hoverHeight;
 
 public:
+	static const int LANDED_HOVER_HEIGHT = 5; // What the client uses for every ordinary vehicle
+
 	VehicleObjectTemplate() {
 		decayRate = 0;
 		decayCycle = 0;
+		hoverHeight = 0;
 	}
 
 	~VehicleObjectTemplate() {
@@ -20,6 +23,7 @@ public:
 		SharedCreatureObjectTemplate::readObject(templateData);
 		decayRate = templateData->getIntField("decayRate");
 		decayCycle = templateData->getIntField("decayCycle");
+		hoverHeight = templateData->getIntField("hoverHeight");
     }
 
 	bool isVehicleObjectTemplate() {
@@ -32,6 +36,11 @@ public:
 
 	int getDecayCycle() {
 		return decayCycle;
+	}
+
+	// Height while ridden. 0 for vehicles that stay at their ordinary height.
+	int getHoverHeight() {
+		return hoverHeight;
 	}
 
 };

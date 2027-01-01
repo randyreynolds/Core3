@@ -18,6 +18,7 @@
 #include "server/zone/objects/player/sessions/TradeSession.h"
 #include "server/zone/managers/player/PlayerManager.h"
 #include "server/zone/objects/player/PlayerObject.h"
+#include "templates/creature/VehicleObjectTemplate.h"
 
 void VehicleControlDeviceImplementation::generateObject(CreatureObject* player) {
 	if (player->isDead() || player->isIncapacitated())
@@ -154,6 +155,13 @@ void VehicleControlDeviceImplementation::spawnObject(CreatureObject* player) {
 		vehicle = cast<CreatureObject*>(controlledObject.get());
 		vehicle->setCreatureLink(player);
 		vehicle->setControlDevice(_this.getReferenceUnsafeStaticCast());
+
+		// Aircraft always appear landed, even if they were last saved in the air
+		auto vehicleTemplate = dynamic_cast<VehicleObjectTemplate*>(vehicle->getObjectTemplate());
+
+		if (vehicleTemplate != nullptr && vehicleTemplate->getHoverHeight() > 0) {
+			vehicle->setCustomizationVariable("/private/index_hover_height", VehicleObjectTemplate::LANDED_HOVER_HEIGHT, false);
+		}
 	}
 
 	zone->transferObject(controlledObject, -1, true);

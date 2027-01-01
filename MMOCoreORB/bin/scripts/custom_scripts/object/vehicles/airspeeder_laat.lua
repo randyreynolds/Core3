@@ -8,7 +8,8 @@ ObjectTemplates:addClientTemplate(object_mobile_vehicle_shared_airspeeder_laat, 
 object_mobile_vehicle_airspeeder_laat = object_mobile_vehicle_shared_airspeeder_laat:new {
 	templateType = VEHICLE,
 	decayRate = 15, -- Damage tick per decay cycle
-	decayCycle = 600 -- Time in seconds per cycle
+	decayCycle = 600, -- Time in seconds per cycle
+	hoverHeight = 125 -- Height while ridden; other vehicles use 5
 }
 
 ObjectTemplates:addTemplate(object_mobile_vehicle_airspeeder_laat, "object/mobile/vehicle/airspeeder_laat.iff")

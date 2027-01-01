@@ -8,6 +8,7 @@
 #include "server/zone/objects/scene/SceneObject.h"
 #include "server/zone/managers/objectcontroller/ObjectController.h"
 #include "templates/params/creature/PlayerArrangement.h"
+#include "templates/creature/VehicleObjectTemplate.h"
 
 class MountCommand : public QueueCommand {
 	Vector<uint32> restrictedBuffCRCs;
@@ -105,6 +106,13 @@ public:
 		creature->setState(CreatureState::RIDINGMOUNT);
 
 		creature->updateCooldownTimer("mount_dismount", 2000);
+
+		// Aircraft take off once the rider is on
+		auto vehicleTemplate = dynamic_cast<VehicleObjectTemplate*>(vehicle->getObjectTemplate());
+
+		if (vehicleTemplate != nullptr && vehicleTemplate->getHoverHeight() > 0) {
+			vehicle->setCustomizationVariable("/private/index_hover_height", vehicleTemplate->getHoverHeight(), true);
+		}
 
 		//We need to crosslock buff and creature below
 		clocker.release();

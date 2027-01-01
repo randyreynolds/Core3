@@ -41,6 +41,12 @@ bounty_hunter_thug = Creature:new {
 				{group = "ep3_loot_retaliation_group", chance = 10000000}
 			},
 			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "pistol_flare_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

@@ -40,6 +40,12 @@ assassin = Creature:new {
 				{group = "sword_09_group", chance = 10000000}
 			},
 			lootChance = 10000
+		},
+		{
+			groups = {
+				{group = "pistol_assassin_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

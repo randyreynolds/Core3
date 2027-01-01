@@ -60,6 +60,12 @@ death_watch_overlord = Creature:new {
 				{group = "polearm_mandalorian_schematic_group", chance = 10000000}
 			},
 			lootChance = 500000
+		},
+		{
+			groups = {
+				{group = "pistol_westar_35_schematic_group", chance = 10000000}
+			},
+			lootChance = 500000
 		}
 	},
 

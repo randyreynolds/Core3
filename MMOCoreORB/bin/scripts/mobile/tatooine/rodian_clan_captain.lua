@@ -34,6 +34,12 @@ rodian_clan_captain = Creature:new {
 			groups = {
 				{group = "rodian_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "pistol_flechette_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

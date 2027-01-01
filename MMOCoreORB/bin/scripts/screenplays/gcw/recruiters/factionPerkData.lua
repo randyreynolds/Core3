@@ -13,7 +13,7 @@ factionRewardType = {
 rebelRewardData = {
 	weaponsArmorList = {
 		"armor_marine_backpack", "armor_marine_helmet", "armor_marine_chest_plate", "armor_marine_leggings", "armor_marine_boots", "armor_marine_bicep_l",
-		"armor_marine_bicep_r", "carbine_laser", "pistol_scout_blaster", "lance_staff_metal", "rocket_launcher", "sword_rebel", "mine_drx", "mine_xg",
+		"armor_marine_bicep_r", "carbine_laser", "pistol_scout_blaster", "lance_staff_metal", "rocket_launcher", "sword_rebel", "pistol_a280_cfe", "pistol_pvp", "mine_drx", "mine_xg",
 	},
 
 	weaponsArmor = {
@@ -30,6 +30,8 @@ rebelRewardData = {
 		rocket_launcher = { index=10, type=factionRewardType.weapon, display="@weapon_name:rocket_launcher", item="object/weapon/ranged/heavy/heavy_rocket_launcher.iff", cost=5000},
 		lance_staff_metal = { index=11, type=factionRewardType.weapon, display="@weapon_name:lance_staff_metal", item="object/weapon/melee/polearm/lance_staff_metal.iff", cost=1000},
 		sword_rebel = { type=factionRewardType.weapon, display="@custom_gear:sword_rebel", item="object/weapon/melee/sword/sword_rebel.iff", cost=2000},
+		pistol_a280_cfe = { type=factionRewardType.weapon, display="@custom_gear:pistol_a280_cfe", item="object/weapon/ranged/pistol/pistol_a280_cfe.iff", cost=2500},
+		pistol_pvp = { type=factionRewardType.weapon, display="@custom_gear:pistol_pvp", item="object/weapon/ranged/pistol/pistol_pvp.iff", cost=2000},
 		mine_drx = { type=factionRewardType.weapon, display="@weapon_name:mine_drx", item="object/weapon/mine/wp_mine_drx55.iff", cost=350},
 		mine_xg = { type=factionRewardType.weapon, display="@weapon_name:mine_xg", item="object/weapon/mine/wp_mine_xg.iff", cost=350},
 	},
@@ -122,7 +124,7 @@ imperialRewardData = {
 	weaponsArmorList = {
 		"armor_stormtrooper_helmet", "armor_stormtrooper_chest_plate", "armor_stormtrooper_leggings", "armor_stormtrooper_boots", "armor_stormtrooper_bicep_l", "armor_stormtrooper_bicep_r",
 		"armor_stormtrooper_bracer_l", "armor_stormtrooper_bracer_r", "armor_stormtrooper_gloves", "armor_stormtrooper_utility_belt", "carbine_e11", "pistol_power5", "sword_02",
-		"rocket_launcher", "lance_gcw_gand_shockprod", "pvp_bf_knuckler", "mine_drx", "mine_xg",
+		"rocket_launcher", "lance_gcw_gand_shockprod", "pvp_bf_knuckler", "pistol_dlt20c", "pistol_dt29", "mine_drx", "mine_xg",
 	},
 
 	weaponsArmor = {
@@ -143,6 +145,8 @@ imperialRewardData = {
 		rocket_launcher = { type=factionRewardType.weapon, display="@weapon_name:rocket_launcher", item="object/weapon/ranged/heavy/heavy_rocket_launcher.iff", cost=3500},
 		lance_gcw_gand_shockprod = { type=factionRewardType.weapon, display="@custom_gear:lance_gcw_gand_shockprod", item="object/weapon/melee/polearm/lance_gcw_gand_shockprod.iff", cost=2000},
 		pvp_bf_knuckler = { type=factionRewardType.weapon, display="@custom_gear:pvp_bf_knuckler", item="object/weapon/melee/special/pvp_bf_knuckler.iff", cost=2500},
+		pistol_dlt20c = { type=factionRewardType.weapon, display="@custom_gear:pistol_dlt20c", item="object/weapon/ranged/pistol/pistol_dlt20c.iff", cost=2500},
+		pistol_dt29 = { type=factionRewardType.weapon, display="@custom_gear:pistol_dt29", item="object/weapon/ranged/pistol/pistol_dt29.iff", cost=2000},
 		mine_drx = { type=factionRewardType.weapon, display="@weapon_name:mine_drx", item="object/weapon/mine/wp_mine_drx55.iff", cost=350},
 		mine_xg = { type=factionRewardType.weapon, display="@weapon_name:mine_xg", item="object/weapon/mine/wp_mine_xg.iff", cost=350},
 	},

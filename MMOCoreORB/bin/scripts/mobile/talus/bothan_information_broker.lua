@@ -38,6 +38,12 @@ bothan_information_broker = Creature:new {
 			groups = {
 				{group = "spynet_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "pistol_elg3a_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 	conversationTemplate = "",

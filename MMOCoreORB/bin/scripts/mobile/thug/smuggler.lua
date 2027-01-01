@@ -33,6 +33,12 @@ smuggler = Creature:new {
 			groups = {
 				{group = "thug_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "pistol_heroic_exar_group", chance = 10000000}
+			},
+			lootChance = 10000
 		}
 	},
 

@@ -50,6 +50,12 @@ crazed_geonosian_guard = Creature:new {
 				{group = "lance_kaminoan_group", chance = 10000000}
 			},
 			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "pistol_heroic_sd_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

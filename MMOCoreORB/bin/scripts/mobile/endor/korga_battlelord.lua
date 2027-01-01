@@ -37,6 +37,12 @@ korga_battlelord = Creature:new {
 				{group = "korga_tribe_tier_1", chance = 10000000}
 			},
 			lootChance = 1700000
+		},
+		{
+			groups = {
+				{group = "sword_stone_waraxe_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

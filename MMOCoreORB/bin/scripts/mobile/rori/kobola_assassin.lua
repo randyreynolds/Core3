@@ -36,6 +36,12 @@ kobola_assassin = Creature:new {
 			groups = {
 				{group = "kobola_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "fan_metal_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

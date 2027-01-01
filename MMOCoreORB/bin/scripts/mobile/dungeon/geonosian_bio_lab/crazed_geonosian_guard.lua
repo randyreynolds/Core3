@@ -44,6 +44,12 @@ crazed_geonosian_guard = Creature:new {
 				{group = "speederbike_geonosian_schematic_group", chance = 10000000}
 			},
 			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "lance_kaminoan_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

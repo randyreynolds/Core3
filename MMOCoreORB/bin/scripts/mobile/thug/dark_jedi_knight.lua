@@ -34,6 +34,12 @@ dark_jedi_knight = Creature:new {
 			groups = {
 				{group = "dark_jedi_tier_5", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "sword_pvp_bf_01_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

@@ -36,6 +36,12 @@ janta_primalist = Creature:new {
 			groups = {
 				{group = "janta_tribe_tier_2", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "lance_stone_spear_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

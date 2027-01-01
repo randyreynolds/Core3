@@ -36,6 +36,12 @@ aakuan_champion = Creature:new {
 			groups = {
 				{group = "aakuans_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "sword_marauder_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

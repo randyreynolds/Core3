@@ -37,6 +37,12 @@ pubam_battlelord = Creature:new {
 				{group = "pubam_tier_2", chance = 10000000}
 			},
 			lootChance = 1820000
+		},
+		{
+			groups = {
+				{group = "axe_stone_hammer_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

@@ -39,6 +39,12 @@ marooned_pirate_captain = Creature:new {
 			groups = {
 				{group = "pirate_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "lance_s02_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

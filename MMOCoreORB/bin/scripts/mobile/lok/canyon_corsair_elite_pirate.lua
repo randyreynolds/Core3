@@ -41,6 +41,12 @@ canyon_corsair_elite_pirate = Creature:new {
 			groups = {
 				{group = "canyon_corsair_tier_2", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "lance_s02_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

@@ -34,6 +34,12 @@ untrained_wielder_of_the_dark_side = Creature:new {
 			groups = {
 				{group = "kun_tier_2", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "two_handed_sword_s08_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

@@ -42,6 +42,12 @@ black_sun_guard = Creature:new {
 				{group = "wearables_common", chance = 500000},
 				{group = "wearables_uncommon", chance = 500000}
 			}
+		},
+		{
+			groups = {
+				{group = "sword_09_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

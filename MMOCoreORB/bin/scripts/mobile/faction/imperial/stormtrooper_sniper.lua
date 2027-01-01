@@ -34,6 +34,12 @@ stormtrooper_sniper = Creature:new {
 			groups = {
 				{group = "imperial_stormtrooper_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "rifle_mk_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

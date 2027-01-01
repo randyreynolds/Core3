@@ -45,6 +45,12 @@ death_watch_bloodguard = Creature:new {
 				{group = "pistol_westar_34_schematic_group", chance = 10000000}
 			},
 			lootChance = 200000
+		},
+		{
+			groups = {
+				{group = "rifle_westar_m5_schematic_group", chance = 10000000}
+			},
+			lootChance = 200000
 		}
 	},
 

@@ -40,6 +40,12 @@ rebel_specforce_pathfinder = Creature:new {
 			groups = {
 				{group = "rebel_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "rifle_dh17_multimode_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

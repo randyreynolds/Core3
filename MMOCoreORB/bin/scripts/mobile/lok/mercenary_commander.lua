@@ -39,6 +39,12 @@ mercenary_commander = Creature:new {
 			groups = {
 				{group = "lok_mercenaries_tier_2", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "rifle_relbyv10_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

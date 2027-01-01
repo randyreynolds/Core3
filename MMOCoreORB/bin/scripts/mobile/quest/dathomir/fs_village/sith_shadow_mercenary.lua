@@ -50,6 +50,12 @@ sith_shadow_mercenary = Creature:new {
 				{group = "carbine_kun_massassi_group", chance = 10000000}
 			},
 			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "rifle_massassi_ink_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

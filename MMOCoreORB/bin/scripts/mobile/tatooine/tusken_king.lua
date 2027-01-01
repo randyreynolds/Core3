@@ -44,6 +44,12 @@ tusken_king = Creature:new {
 				{group = "baton_gaderiffi_elite_group", chance = 10000000}
 			},
 			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "rifle_tusken_elite_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

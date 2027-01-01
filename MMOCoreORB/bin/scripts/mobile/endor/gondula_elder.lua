@@ -44,6 +44,12 @@ gondula_elder = Creature:new {
 				{group = "gondula_tribe_tier_2", chance = 10000000}
 			},
 			lootChance = 2120000
+		},
+		{
+			groups = {
+				{group = "rifle_love_day_crossbow_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

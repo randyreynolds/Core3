@@ -34,6 +34,12 @@ imperial_inquisitor = Creature:new {
 			groups = {
 				{group = "imperial_marshall_tier_4", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "rifle_deathtroopers_schematic_group", chance = 10000000}
+			},
+			lootChance = 200000
 		}
 	},
 

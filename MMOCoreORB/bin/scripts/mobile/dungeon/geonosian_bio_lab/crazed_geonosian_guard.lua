@@ -62,6 +62,12 @@ crazed_geonosian_guard = Creature:new {
 				{group = "carbine_geo_schematic_group", chance = 10000000}
 			},
 			lootChance = 200000
+		},
+		{
+			groups = {
+				{group = "rifle_geo_drill_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

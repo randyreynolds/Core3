@@ -51,6 +51,12 @@ death_watch_wraith = Creature:new {
 				{group = "pistol_mandalorian_schematic_group", chance = 10000000}
 			},
 			lootChance = 200000
+		},
+		{
+			groups = {
+				{group = "rifle_mandalorian_schematic_group", chance = 10000000}
+			},
+			lootChance = 200000
 		}
 	},
 

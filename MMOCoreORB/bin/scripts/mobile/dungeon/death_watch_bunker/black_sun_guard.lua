@@ -48,6 +48,12 @@ black_sun_guard = Creature:new {
 				{group = "sword_09_group", chance = 10000000}
 			},
 			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "carbine_charric_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

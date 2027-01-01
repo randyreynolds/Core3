@@ -40,6 +40,12 @@ force_crystal_hunter = Creature:new {
 				{group = "two_handed_sword_kun_massassi_group", chance = 10000000}
 			},
 			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "carbine_kun_massassi_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

@@ -37,6 +37,12 @@ nym_destroyer = Creature:new {
 			groups = {
 				{group = "nym_tier_2", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "carbine_heroic_sd_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

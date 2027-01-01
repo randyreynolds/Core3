@@ -45,6 +45,12 @@ death_watch_ghost = Creature:new {
 				{group = "sword_mandalorian_schematic_group", chance = 10000000}
 			},
 			lootChance = 200000
+		},
+		{
+			groups = {
+				{group = "carbine_mandalorian_schematic_group", chance = 10000000}
+			},
+			lootChance = 200000
 		}
 	},
 

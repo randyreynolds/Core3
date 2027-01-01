@@ -40,6 +40,12 @@ rebel_colonel = Creature:new {
 			groups = {
 				{group = "rebel_officer_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "airspeeder_vwing_schematic_group", chance = 10000000}
+			},
+			lootChance = 20000
 		}
 	},
 

@@ -152,6 +152,12 @@ function recruiterScreenplay:isSchematic(faction, strItem)
 	return factionRewardData.schematic[strItem] ~= nil
 end
 
+-- Schematics marked givesItem are handed over as a tradeable item instead of being taught to the buyer
+function recruiterScreenplay:isSchematicItem(faction, strItem)
+	local factionRewardData = self:getFactionDataTable(faction)
+	return factionRewardData.schematic[strItem] ~= nil and factionRewardData.schematic[strItem].givesItem == true
+end
+
 function recruiterScreenplay:getWeaponsArmorOptions(faction, gcwDiscount, smugglerDiscount)
 	local optionsTable = { }
 	local factionRewardData = self:getFactionDataTable(faction)
@@ -306,6 +312,8 @@ function recruiterScreenplay:getDisplayName(faction, itemString)
 		return factionRewardData.installations[itemString].display
 	elseif self:isHireling(faction, itemString) then
 		return factionRewardData.hirelings[itemString].display
+	elseif self:isSchematic(faction, itemString) then
+		return factionRewardData.schematic[itemString].display
 	end
 	return nil
 end
@@ -414,7 +422,7 @@ function recruiterScreenplay:handleSuiPurchase(pCreature, pSui, eventIndex, arg0
 
 	if (self:isHireling(faction, itemString)) then
 		awardResult = self:awardData(pCreature, faction, itemString, gcwDiscount)
-	elseif (self:isSchematic(faction, itemString)) then
+	elseif (self:isSchematic(faction, itemString) and not self:isSchematicItem(faction, itemString)) then
 		awardResult = self:awardSchematic(pCreature, faction, itemString, gcwDiscount)
 	else
 		awardResult = self:awardItem(pCreature, faction, itemString, gcwDiscount)

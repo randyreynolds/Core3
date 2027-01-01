@@ -39,6 +39,12 @@ specforce_technician = Creature:new {
 			groups = {
 				{group = "rebel_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "airspeeder_v4xd_schematic_group", chance = 10000000}
+			},
+			lootChance = 20000
 		}
 	},
 

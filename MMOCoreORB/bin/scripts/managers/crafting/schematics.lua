@@ -2010,4 +2010,8 @@ schematics = {
 	{path="object/draft_schematic/weapon/rifle_nt242.iff"},
 	{path="object/draft_schematic/weapon/rifle_dh17_multimode.iff"},
 	{path="object/draft_schematic/weapon/rifle_valken38x.iff"},
+	{path="object/draft_schematic/weapon/lightsaber/lightsaber_reverse_gen1.iff"},
+	{path="object/draft_schematic/weapon/lightsaber/lightsaber_reverse_gen2.iff"},
+	{path="object/draft_schematic/weapon/lightsaber/lightsaber_reverse_gen3.iff"},
+	{path="object/draft_schematic/weapon/lightsaber/lightsaber_reverse_gen4.iff"},
 };

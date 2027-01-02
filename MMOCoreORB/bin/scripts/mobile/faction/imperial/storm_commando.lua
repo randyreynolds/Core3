@@ -47,6 +47,12 @@ storm_commando = Creature:new {
 				{group = "galactic_marine_armor_group", chance = 10000000}
 			},
 			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "jetpack_imperial_schematic_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

@@ -50,6 +50,11 @@ includeFile("../custom_scripts/loot/vehicles/landspeeder_ram1511_schematic.lua")
 includeFile("../custom_scripts/loot/vehicles/vehicle_panning_droid_schematic.lua")
 includeFile("../custom_scripts/loot/vehicles/speederbike_wheel_bike_schematic.lua")
 includeFile("../custom_scripts/loot/vehicles/vehicle_basilisk_schematic.lua")
+includeFile("../custom_scripts/loot/vehicles/jetpack_jt12_schematic.lua")
+includeFile("../custom_scripts/loot/vehicles/jetpack_imperial_schematic.lua")
+includeFile("../custom_scripts/loot/vehicles/jetpack_rebel_schematic.lua")
+includeFile("../custom_scripts/loot/vehicles/jetpack_darktrooper_schematic.lua")
+includeFile("../custom_scripts/loot/vehicles/jetpack_hk47_schematic.lua")
 
 -- Melee weapons from Empire in Flames
 includeFile("../custom_scripts/loot/weapons/sword_junk.lua")

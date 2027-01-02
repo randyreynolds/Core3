@@ -41,6 +41,12 @@ dark_trooper = Creature:new {
 				{group = "carbine_berserker_group", chance = 10000000}
 			},
 			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "jetpack_darktrooper_schematic_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

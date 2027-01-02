@@ -47,6 +47,12 @@ bounty_hunter_thug = Creature:new {
 				{group = "pistol_flare_group", chance = 10000000}
 			},
 			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "jetpack_jt12_schematic_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

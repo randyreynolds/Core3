@@ -143,7 +143,7 @@ rebelRewardData = {
 
 	-- dead_eye_prototype must stay last: it is hidden at times, which would shift the menu position of anything after it
 	schematicList = {
-		"airspeeder_vwing", "airspeeder_v4xd", "airspeeder_t47", "speederbike_barc_rebel", "landspeeder_tantive4",
+		"airspeeder_vwing", "airspeeder_v4xd", "airspeeder_t47", "speederbike_barc_rebel", "jetpack_rebel", "landspeeder_tantive4",
 		"dead_eye_prototype"
 	},
 
@@ -152,6 +152,7 @@ rebelRewardData = {
 		airspeeder_v4xd = {type = factionRewardType.schematic, display = "@custom_gear:airspeeder_v4xd_sch", item = "object/tangible/loot/loot_schematic/airspeeder_v4xd_schematic.iff", cost = 20000, givesItem = true},
 		airspeeder_t47 = {type = factionRewardType.schematic, display = "@custom_gear:airspeeder_t47_sch", item = "object/tangible/loot/loot_schematic/airspeeder_t47_schematic.iff", cost = 18000, givesItem = true},
 		speederbike_barc_rebel = {type = factionRewardType.schematic, display = "@custom_gear:speederbike_barc_rebel_sch", item = "object/tangible/loot/loot_schematic/speederbike_barc_rebel_schematic.iff", cost = 4000, givesItem = true},
+		jetpack_rebel = {type = factionRewardType.schematic, display = "@custom_gear:jetpack_rebel_sch", item = "object/tangible/loot/loot_schematic/jetpack_rebel_schematic.iff", cost = 5000, givesItem = true},
 		landspeeder_tantive4 = {type = factionRewardType.schematic, display = "@custom_gear:landspeeder_tantive4_sch", item = "object/tangible/loot/loot_schematic/landspeeder_tantive4_schematic.iff", cost = 3000, givesItem = true},
 		dead_eye_prototype = {type = factionRewardType.schematic, display = "@item_n:dead_eye_prototype", item = "object/draft_schematic/item/theme_park/alderaan/act3/dead_eye_prototype.iff", cost = 750, useCount = 10},
 	},
@@ -314,7 +315,7 @@ imperialRewardData = {
 
 	-- dead_eye_prototype must stay last: it is hidden at times, which would shift the menu position of anything after it
 	schematicList = {
-		"airspeeder_tie_striker", "airspeeder_laat", "speederbike_barc_imperial", "landspeeder_ram1511", "speederbike_614_ava",
+		"airspeeder_tie_striker", "airspeeder_laat", "speederbike_barc_imperial", "jetpack_imperial", "landspeeder_ram1511", "speederbike_614_ava",
 		"dead_eye_prototype"
 	},
 
@@ -322,6 +323,7 @@ imperialRewardData = {
 		airspeeder_tie_striker = {type = factionRewardType.schematic, display = "@custom_gear:airspeeder_tie_striker_sch", item = "object/tangible/loot/loot_schematic/airspeeder_tie_striker_schematic.iff", cost = 20000, givesItem = true},
 		airspeeder_laat = {type = factionRewardType.schematic, display = "@custom_gear:airspeeder_laat_sch", item = "object/tangible/loot/loot_schematic/airspeeder_laat_schematic.iff", cost = 15000, givesItem = true},
 		speederbike_barc_imperial = {type = factionRewardType.schematic, display = "@custom_gear:speederbike_barc_imperial_sch", item = "object/tangible/loot/loot_schematic/speederbike_barc_imperial_schematic.iff", cost = 4000, givesItem = true},
+		jetpack_imperial = {type = factionRewardType.schematic, display = "@custom_gear:jetpack_imperial_sch", item = "object/tangible/loot/loot_schematic/jetpack_imperial_schematic.iff", cost = 5000, givesItem = true},
 		landspeeder_ram1511 = {type = factionRewardType.schematic, display = "@custom_gear:landspeeder_ram1511_sch", item = "object/tangible/loot/loot_schematic/landspeeder_ram1511_schematic.iff", cost = 3000, givesItem = true},
 		speederbike_614_ava = {type = factionRewardType.schematic, display = "@custom_gear:speederbike_614_ava_sch", item = "object/tangible/loot/loot_schematic/speederbike_614_ava_schematic.iff", cost = 3000, givesItem = true},
 		dead_eye_prototype = {type = factionRewardType.schematic, display = "@item_n:dead_eye_prototype", item = "object/draft_schematic/item/theme_park/alderaan/act3/dead_eye_prototype.iff", cost = 750, useCount = 10},

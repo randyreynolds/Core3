@@ -62,6 +62,11 @@ includeFile("../custom_scripts/object/vehicles/speederbike_geonosian.lua")
 includeFile("../custom_scripts/object/vehicles/speederbike_sith.lua")
 includeFile("../custom_scripts/object/vehicles/speederbike_614_ava.lua")
 includeFile("../custom_scripts/object/vehicles/landspeeder_xp38_sport.lua")
+includeFile("../custom_scripts/object/vehicles/jetpack_jt12.lua")
+includeFile("../custom_scripts/object/vehicles/jetpack_imperial.lua")
+includeFile("../custom_scripts/object/vehicles/jetpack_rebel.lua")
+includeFile("../custom_scripts/object/vehicles/jetpack_darktrooper.lua")
+includeFile("../custom_scripts/object/vehicles/jetpack_hk47.lua")
 
 -- Kashyyyk weapons
 includeFile("../custom_scripts/object/weapons/knife_trando_skinner.lua")

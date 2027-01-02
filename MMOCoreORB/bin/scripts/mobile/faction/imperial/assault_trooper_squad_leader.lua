@@ -35,6 +35,12 @@ assault_trooper_squad_leader = Creature:new {
 			groups = {
 				{group = "imperial_stormtrooper_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "landspeeder_ram1511_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

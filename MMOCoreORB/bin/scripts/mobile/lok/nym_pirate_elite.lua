@@ -37,6 +37,12 @@ nym_pirate_elite = Creature:new {
 			groups = {
 				{group = "nym_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "ep3_loot_blackfalcon_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

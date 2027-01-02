@@ -83,6 +83,26 @@ public:
 			return ((int)((rating/600.0) * 100.0)) + 100;
 		return 1;
 	}
+	/**
+	 * Strength for droids whose deed template sets its own numbers. The best values are reached at
+	 * full quality and a combat rating of 600, and they scale the same way as the species above.
+	 */
+	static float scaleHam(float quality, int bestHam) {
+		return Math::max(quality * bestHam, bestHam / 4.f);
+	}
+	static float scaleSpeed(float ham, int bestHam, float bestSpeed) {
+		return bestSpeed * (1.f + ((bestHam - ham) / (bestHam / 4.f)) / 3.f);
+	}
+	static float scaleHit(float ham, int bestHam) {
+		return 0.33f + (0.08f * (1.f - ((bestHam - ham) / (bestHam / 4.f))));
+	}
+	static int scaleDamage(int rating, int bestDamage) {
+		if (rating <= 0 || bestDamage <= 0)
+			return 1;
+
+		return (bestDamage / 2.f) * (1.f + (rating / 600.f));
+	}
+
 	/** Used to determine harvest droid and trap droid skill mod*/
 	static int determineDroidSkillBonus(float playerSkill, float droidSkill, float baseAmount) {
 		float p1 = (1.f + (playerSkill / 100.f));

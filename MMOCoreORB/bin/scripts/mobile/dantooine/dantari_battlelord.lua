@@ -36,6 +36,12 @@ dantari_battlelord = Creature:new {
 			groups = {
 				{group = "dantari_raiders_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "two_handed_sword_force_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

@@ -38,6 +38,12 @@ mercenary_warlord = Creature:new {
 			groups = {
 				{group = "lok_mercenaries_tier_2", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "rifle_gcw_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

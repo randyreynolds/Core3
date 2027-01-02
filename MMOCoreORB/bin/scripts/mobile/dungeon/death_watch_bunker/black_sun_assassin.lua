@@ -42,6 +42,18 @@ black_sun_assassin = Creature:new {
 				{group = "wearables_common", chance = 500000},
 				{group = "wearables_uncommon", chance = 500000}
 			}
+		},
+		{
+			groups = {
+				{group = "punch_dagger_group", chance = 10000000}
+			},
+			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "rifle_amban_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

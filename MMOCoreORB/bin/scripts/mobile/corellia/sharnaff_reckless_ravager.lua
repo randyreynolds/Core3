@@ -35,6 +35,12 @@ sharnaff_reckless_ravager = Creature:new {
 				{group = "sharnaff_common", chance = 10000000}
 			},
 			lootChance = 1680000
+		},
+		{
+			groups = {
+				{group = "ep3_loot_firestar_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

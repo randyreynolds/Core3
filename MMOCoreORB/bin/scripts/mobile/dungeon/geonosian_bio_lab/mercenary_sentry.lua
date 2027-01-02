@@ -37,6 +37,30 @@ mercenary_sentry = Creature:new {
 				{group = "geonosian_common", chance = 4500000},
 				{group = "geonosian_relic", chance = 4500000}
 			}
+		},
+		{
+			groups = {
+				{group = "lance_kaminoan_group", chance = 10000000}
+			},
+			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "pistol_heroic_sd_group", chance = 10000000}
+			},
+			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "rifle_relbyv10_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "armor_core_katarn_group", chance = 10000000}
+			},
+			lootChance = 1000000
 		}
 	},
 

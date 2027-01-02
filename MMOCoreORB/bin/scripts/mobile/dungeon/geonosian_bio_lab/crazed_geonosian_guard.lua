@@ -38,6 +38,36 @@ crazed_geonosian_guard = Creature:new {
 				{group = "geonosian_common", chance = 5000000},
 				{group = "geonosian_relic", chance = 5000000}
 			}
+		},
+		{
+			groups = {
+				{group = "speederbike_geonosian_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "lance_kaminoan_group", chance = 10000000}
+			},
+			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "pistol_heroic_sd_group", chance = 10000000}
+			},
+			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "carbine_geo_schematic_group", chance = 10000000}
+			},
+			lootChance = 200000
+		},
+		{
+			groups = {
+				{group = "rifle_geo_drill_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

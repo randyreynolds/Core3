@@ -34,6 +34,12 @@ imperial_high_general = Creature:new {
 			groups = {
 				{group = "imperial_officer_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "ep3_loot_rilctur_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

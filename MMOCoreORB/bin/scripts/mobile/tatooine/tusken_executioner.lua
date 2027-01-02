@@ -32,6 +32,12 @@ tusken_executioner = Creature:new {
 			groups = {
 				{group = "tusken_raider_tier_5", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "baton_gaderiffi_elite_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

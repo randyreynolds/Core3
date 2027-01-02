@@ -34,6 +34,12 @@ jawa_warlord = Creature:new {
 			groups = {
 				{group = "jawa_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "pistol_jawa_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

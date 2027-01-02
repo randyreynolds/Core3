@@ -40,6 +40,18 @@ specforce_wilderness_operative = Creature:new {
 			groups = {
 				{group = "rebel_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "carbine_dh17_multimode_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "rebel_cold_weather_armor_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

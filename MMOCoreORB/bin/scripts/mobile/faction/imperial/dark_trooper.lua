@@ -35,6 +35,18 @@ dark_trooper = Creature:new {
 			groups = {
 				{group = "imperial_marshall_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "carbine_berserker_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "jetpack_darktrooper_schematic_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

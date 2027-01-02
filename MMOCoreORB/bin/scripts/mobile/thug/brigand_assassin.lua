@@ -38,6 +38,12 @@ brigand_assassin = Creature:new {
 			groups = {
 				{group = "brigand_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "carbine_assassin_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

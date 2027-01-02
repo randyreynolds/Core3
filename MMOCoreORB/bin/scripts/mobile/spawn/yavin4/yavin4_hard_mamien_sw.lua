@@ -28,6 +28,15 @@ yavin4_hard_mamien_sw = {
 			size = 15,
 		},
 		{
+			lairTemplateName = "yavin4_ancient_mamien_lair_neutral_medium",
+			spawnLimit = 1,
+			minDifficulty = 50,
+			maxDifficulty = 500,
+			numberToSpawn = 15,
+			weighting = 25,
+			size = 15,
+		},
+		{
 			lairTemplateName = "yavin4_choku_herd_neutral_none",
 			spawnLimit = -1,
 			minDifficulty = 116,

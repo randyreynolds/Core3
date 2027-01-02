@@ -39,6 +39,12 @@ blood_razor_captain = Creature:new {
 			groups = {
 				{group = "bloodrazor_tier_2", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "speederbike_barc_salvaged_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

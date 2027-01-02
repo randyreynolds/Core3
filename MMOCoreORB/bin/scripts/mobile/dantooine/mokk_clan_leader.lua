@@ -34,6 +34,12 @@ mokk_clan_leader = Creature:new {
 			groups = {
 				{group = "mokk_tribe_tier_3", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "knife_stone_dagger_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

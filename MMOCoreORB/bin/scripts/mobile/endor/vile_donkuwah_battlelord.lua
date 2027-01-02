@@ -37,6 +37,12 @@ vile_donkuwah_battlelord = Creature:new {
 				{group = "donkuwah_tribe_tier_1", chance = 10000000}
 			},
 			lootChance = 1680000
+		},
+		{
+			groups = {
+				{group = "knife_stone_dagger_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

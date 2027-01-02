@@ -8,6 +8,7 @@
 #include "server/zone/objects/scene/SceneObject.h"
 #include "server/zone/objects/intangible/ControlDevice.h"
 #include "templates/creature/SharedCreatureObjectTemplate.h"
+#include "templates/creature/VehicleObjectTemplate.h"
 #include "server/zone/packets/object/DataTransform.h"
 #include "server/zone/packets/creature/CreatureObjectDeltaMessage3.h"
 
@@ -220,10 +221,17 @@ public:
 			removeMountBuffs(vehicle);
 		}
 
+		// Aircraft land when the rider gets off, so that they can be reached again
+		auto vehicleTemplate = dynamic_cast<VehicleObjectTemplate*>(vehicle->getObjectTemplate());
+
+		if (vehicleTemplate != nullptr && vehicleTemplate->getHoverHeight() > 0) {
+			vehicle->setCustomizationVariable("/private/index_hover_height", VehicleObjectTemplate::LANDED_HOVER_HEIGHT, true);
+		}
+
 		// Store Jetpack
 		ManagedReference<ControlDevice*> device = vehicle->getControlDevice().get();
 
-		if (device != nullptr && vehicle->getServerObjectCRC() == 0x32F87A54) { // Auto-store jetpack on dismount.
+		if (device != nullptr && vehicleTemplate != nullptr && vehicleTemplate->isJetpack()) { // Auto-store jetpack on dismount.
 			device->storeObject(creature);
 			creature->sendSystemMessage("@pet/pet_menu:jetpack_dismount"); // "You have been dismounted from the jetpack, and it has been stored."
 		}

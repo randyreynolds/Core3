@@ -13,7 +13,10 @@ factionRewardType = {
 rebelRewardData = {
 	weaponsArmorList = {
 		"armor_marine_backpack", "armor_marine_helmet", "armor_marine_chest_plate", "armor_marine_leggings", "armor_marine_boots", "armor_marine_bicep_l",
-		"armor_marine_bicep_r", "carbine_laser", "pistol_scout_blaster", "lance_staff_metal", "rocket_launcher", "mine_drx", "mine_xg",
+		"armor_marine_bicep_r", "carbine_laser", "pistol_scout_blaster", "lance_staff_metal", "rocket_launcher", "sword_rebel", "pistol_a280_cfe", "pistol_pvp", "carbine_a280_cfe", "carbine_pvp_ngant", "rifle_a280_cfe", "rifle_rebel", "mine_drx", "mine_xg",
+		"armor_rebel_battle_helmet", "armor_rebel_battle_chest_plate", "armor_rebel_battle_leggings", "armor_rebel_battle_boots", "armor_rebel_battle_gloves", "armor_rebel_battle_bicep_l", "armor_rebel_battle_bicep_r", "armor_rebel_battle_bracer_l", "armor_rebel_battle_bracer_r", "armor_rebel_battle_belt",
+		"armor_rebel_snow_helmet", "armor_rebel_snow_chest_plate", "armor_rebel_snow_leggings", "armor_rebel_snow_boots", "armor_rebel_snow_gloves", "armor_rebel_snow_bicep_l", "armor_rebel_snow_bicep_r", "armor_rebel_snow_bracer_l", "armor_rebel_snow_bracer_r", "armor_rebel_snow_belt",
+		"armor_rebel_spec_force_helmet", "armor_rebel_spec_force_chest_plate", "armor_rebel_spec_force_leggings", "armor_rebel_spec_force_boots", "armor_rebel_spec_force_gloves", "armor_rebel_spec_force_bicep_l", "armor_rebel_spec_force_bicep_r", "armor_rebel_spec_force_bracer_l", "armor_rebel_spec_force_bracer_r", "armor_rebel_spec_force_belt",
 	},
 
 	weaponsArmor = {
@@ -29,8 +32,45 @@ rebelRewardData = {
 		metal_staff = { index=9, type=factionRewardType.weapon, display="@weapon_name:sword_02", item="object/weapon/ranged/melee/sword/sword_02.iff", cost=1000},
 		rocket_launcher = { index=10, type=factionRewardType.weapon, display="@weapon_name:rocket_launcher", item="object/weapon/ranged/heavy/heavy_rocket_launcher.iff", cost=5000},
 		lance_staff_metal = { index=11, type=factionRewardType.weapon, display="@weapon_name:lance_staff_metal", item="object/weapon/melee/polearm/lance_staff_metal.iff", cost=1000},
+		sword_rebel = { type=factionRewardType.weapon, display="@custom_gear:sword_rebel", item="object/weapon/melee/sword/sword_rebel.iff", cost=2000},
+		pistol_a280_cfe = { type=factionRewardType.weapon, display="@custom_gear:pistol_a280_cfe", item="object/weapon/ranged/pistol/pistol_a280_cfe.iff", cost=2500},
+		pistol_pvp = { type=factionRewardType.weapon, display="@custom_gear:pistol_pvp", item="object/weapon/ranged/pistol/pistol_pvp.iff", cost=2000},
+		carbine_a280_cfe = { type=factionRewardType.weapon, display="@custom_gear:carbine_a280_cfe", item="object/weapon/ranged/carbine/carbine_a280_cfe.iff", cost=2500},
+		carbine_pvp_ngant = { type=factionRewardType.weapon, display="@custom_gear:carbine_pvp_ngant", item="object/weapon/ranged/carbine/carbine_pvp_ngant.iff", cost=2000},
+		rifle_a280_cfe = { type=factionRewardType.weapon, display="@custom_gear:rifle_a280_cfe", item="object/weapon/ranged/rifle/rifle_a280_cfe.iff", cost=2500},
+		rifle_rebel = { type=factionRewardType.weapon, display="@custom_gear:rifle_rebel", item="object/weapon/ranged/rifle/rifle_rebel.iff", cost=2000},
 		mine_drx = { type=factionRewardType.weapon, display="@weapon_name:mine_drx", item="object/weapon/mine/wp_mine_drx55.iff", cost=350},
 		mine_xg = { type=factionRewardType.weapon, display="@weapon_name:mine_xg", item="object/weapon/mine/wp_mine_xg.iff", cost=350},
+		armor_rebel_battle_helmet = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_battle_helmet", item="object/tangible/wearables/armor/rebel_battle/armor_rebel_battle_helmet.iff", cost=3150},
+		armor_rebel_battle_chest_plate = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_battle_chest_plate", item="object/tangible/wearables/armor/rebel_battle/armor_rebel_battle_chest_plate.iff", cost=6000},
+		armor_rebel_battle_leggings = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_battle_leggings", item="object/tangible/wearables/armor/rebel_battle/armor_rebel_battle_leggings.iff", cost=3150},
+		armor_rebel_battle_boots = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_battle_boots", item="object/tangible/wearables/armor/rebel_battle/armor_rebel_battle_boots.iff", cost=2100},
+		armor_rebel_battle_gloves = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_battle_gloves", item="object/tangible/wearables/armor/rebel_battle/armor_rebel_battle_gloves.iff", cost=2100},
+		armor_rebel_battle_bicep_l = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_battle_bicep_l", item="object/tangible/wearables/armor/rebel_battle/armor_rebel_battle_bicep_l.iff", cost=2100},
+		armor_rebel_battle_bicep_r = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_battle_bicep_r", item="object/tangible/wearables/armor/rebel_battle/armor_rebel_battle_bicep_r.iff", cost=2100},
+		armor_rebel_battle_bracer_l = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_battle_bracer_l", item="object/tangible/wearables/armor/rebel_battle/armor_rebel_battle_bracer_l.iff", cost=2100},
+		armor_rebel_battle_bracer_r = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_battle_bracer_r", item="object/tangible/wearables/armor/rebel_battle/armor_rebel_battle_bracer_r.iff", cost=2100},
+		armor_rebel_battle_belt = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_battle_belt", item="object/tangible/wearables/armor/rebel_battle/armor_rebel_battle_belt.iff", cost=2100},
+		armor_rebel_snow_helmet = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_snow_helmet", item="object/tangible/wearables/armor/rebel_snow/armor_rebel_snow_helmet.iff", cost=2625},
+		armor_rebel_snow_chest_plate = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_snow_chest_plate", item="object/tangible/wearables/armor/rebel_snow/armor_rebel_snow_chest_plate.iff", cost=5000},
+		armor_rebel_snow_leggings = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_snow_leggings", item="object/tangible/wearables/armor/rebel_snow/armor_rebel_snow_leggings.iff", cost=2625},
+		armor_rebel_snow_boots = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_snow_boots", item="object/tangible/wearables/armor/rebel_snow/armor_rebel_snow_boots.iff", cost=1750},
+		armor_rebel_snow_gloves = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_snow_gloves", item="object/tangible/wearables/armor/rebel_snow/armor_rebel_snow_gloves.iff", cost=1750},
+		armor_rebel_snow_bicep_l = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_snow_bicep_l", item="object/tangible/wearables/armor/rebel_snow/armor_rebel_snow_bicep_l.iff", cost=1750},
+		armor_rebel_snow_bicep_r = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_snow_bicep_r", item="object/tangible/wearables/armor/rebel_snow/armor_rebel_snow_bicep_r.iff", cost=1750},
+		armor_rebel_snow_bracer_l = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_snow_bracer_l", item="object/tangible/wearables/armor/rebel_snow/armor_rebel_snow_bracer_l.iff", cost=1750},
+		armor_rebel_snow_bracer_r = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_snow_bracer_r", item="object/tangible/wearables/armor/rebel_snow/armor_rebel_snow_bracer_r.iff", cost=1750},
+		armor_rebel_snow_belt = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_snow_belt", item="object/tangible/wearables/armor/rebel_snow/armor_rebel_snow_belt.iff", cost=1750},
+		armor_rebel_spec_force_helmet = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_spec_force_helmet", item="object/tangible/wearables/armor/rebel_spec_force/armor_rebel_spec_force_helmet.iff", cost=3150},
+		armor_rebel_spec_force_chest_plate = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_spec_force_chest_plate", item="object/tangible/wearables/armor/rebel_spec_force/armor_rebel_spec_force_chest_plate.iff", cost=6000},
+		armor_rebel_spec_force_leggings = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_spec_force_leggings", item="object/tangible/wearables/armor/rebel_spec_force/armor_rebel_spec_force_leggings.iff", cost=3150},
+		armor_rebel_spec_force_boots = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_spec_force_boots", item="object/tangible/wearables/armor/rebel_spec_force/armor_rebel_spec_force_boots.iff", cost=2100},
+		armor_rebel_spec_force_gloves = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_spec_force_gloves", item="object/tangible/wearables/armor/rebel_spec_force/armor_rebel_spec_force_gloves.iff", cost=2100},
+		armor_rebel_spec_force_bicep_l = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_spec_force_bicep_l", item="object/tangible/wearables/armor/rebel_spec_force/armor_rebel_spec_force_bicep_l.iff", cost=2100},
+		armor_rebel_spec_force_bicep_r = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_spec_force_bicep_r", item="object/tangible/wearables/armor/rebel_spec_force/armor_rebel_spec_force_bicep_r.iff", cost=2100},
+		armor_rebel_spec_force_bracer_l = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_spec_force_bracer_l", item="object/tangible/wearables/armor/rebel_spec_force/armor_rebel_spec_force_bracer_l.iff", cost=2100},
+		armor_rebel_spec_force_bracer_r = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_spec_force_bracer_r", item="object/tangible/wearables/armor/rebel_spec_force/armor_rebel_spec_force_bracer_r.iff", cost=2100},
+		armor_rebel_spec_force_belt = { type=factionRewardType.armor, display="@custom_gear:armor_rebel_spec_force_belt", item="object/tangible/wearables/armor/rebel_spec_force/armor_rebel_spec_force_belt.iff", cost=2100},
 	},
 
 	installationsList = {
@@ -101,11 +141,19 @@ rebelRewardData = {
 		rebel_specforce_guerrilla = { type=factionRewardType.hireling, display="@mob/creature_names:rebel_specforce_guerrilla", item="object/intangible/pet/pet_control.iff", controlledObjectTemplate="rebel_specforce_urban_guerrilla", cost=375},
 	},
 
+	-- dead_eye_prototype must stay last: it is hidden at times, which would shift the menu position of anything after it
 	schematicList = {
+		"airspeeder_vwing", "airspeeder_v4xd", "airspeeder_t47", "speederbike_barc_rebel", "jetpack_rebel", "landspeeder_tantive4",
 		"dead_eye_prototype"
 	},
 
 	schematic = {
+		airspeeder_vwing = {type = factionRewardType.schematic, display = "@custom_gear:airspeeder_vwing_sch", item = "object/tangible/loot/loot_schematic/airspeeder_vwing_schematic.iff", cost = 20000, givesItem = true},
+		airspeeder_v4xd = {type = factionRewardType.schematic, display = "@custom_gear:airspeeder_v4xd_sch", item = "object/tangible/loot/loot_schematic/airspeeder_v4xd_schematic.iff", cost = 20000, givesItem = true},
+		airspeeder_t47 = {type = factionRewardType.schematic, display = "@custom_gear:airspeeder_t47_sch", item = "object/tangible/loot/loot_schematic/airspeeder_t47_schematic.iff", cost = 18000, givesItem = true},
+		speederbike_barc_rebel = {type = factionRewardType.schematic, display = "@custom_gear:speederbike_barc_rebel_sch", item = "object/tangible/loot/loot_schematic/speederbike_barc_rebel_schematic.iff", cost = 4000, givesItem = true},
+		jetpack_rebel = {type = factionRewardType.schematic, display = "@custom_gear:jetpack_rebel_sch", item = "object/tangible/loot/loot_schematic/jetpack_rebel_schematic.iff", cost = 5000, givesItem = true},
+		landspeeder_tantive4 = {type = factionRewardType.schematic, display = "@custom_gear:landspeeder_tantive4_sch", item = "object/tangible/loot/loot_schematic/landspeeder_tantive4_schematic.iff", cost = 3000, givesItem = true},
 		dead_eye_prototype = {type = factionRewardType.schematic, display = "@item_n:dead_eye_prototype", item = "object/draft_schematic/item/theme_park/alderaan/act3/dead_eye_prototype.iff", cost = 750, useCount = 10},
 	},
 }
@@ -114,7 +162,10 @@ imperialRewardData = {
 	weaponsArmorList = {
 		"armor_stormtrooper_helmet", "armor_stormtrooper_chest_plate", "armor_stormtrooper_leggings", "armor_stormtrooper_boots", "armor_stormtrooper_bicep_l", "armor_stormtrooper_bicep_r",
 		"armor_stormtrooper_bracer_l", "armor_stormtrooper_bracer_r", "armor_stormtrooper_gloves", "armor_stormtrooper_utility_belt", "carbine_e11", "pistol_power5", "sword_02",
-		"rocket_launcher", "mine_drx", "mine_xg",
+		"rocket_launcher", "lance_gcw_gand_shockprod", "pvp_bf_knuckler", "pistol_dlt20c", "pistol_dt29", "carbine_dlt20c", "carbine_e11d", "rifle_dlt20c", "rifle_pvp", "mine_drx", "mine_xg",
+		"armor_assault_trooper_helmet", "armor_assault_trooper_chest_plate", "armor_assault_trooper_leggings", "armor_assault_trooper_boots", "armor_assault_trooper_gloves", "armor_assault_trooper_bicep_l", "armor_assault_trooper_bicep_r", "armor_assault_trooper_bracer_l", "armor_assault_trooper_bracer_r", "armor_assault_trooper_utility_belt",
+		"armor_snowtrooper_helmet", "armor_snowtrooper_chest_plate", "armor_snowtrooper_leggings", "armor_snowtrooper_boots", "armor_snowtrooper_gloves", "armor_snowtrooper_bicep_l", "armor_snowtrooper_bicep_r", "armor_snowtrooper_bracer_l", "armor_snowtrooper_bracer_r", "armor_snowtrooper_belt",
+		"armor_galactic_marine_helmet", "armor_galactic_marine_chest_plate", "armor_galactic_marine_leggings", "armor_galactic_marine_boots", "armor_galactic_marine_gloves", "armor_galactic_marine_bicep_l", "armor_galactic_marine_bicep_r", "armor_galactic_marine_bracer_l", "armor_galactic_marine_bracer_r", "armor_galactic_marine_belt",
 	},
 
 	weaponsArmor = {
@@ -133,8 +184,46 @@ imperialRewardData = {
 		carbine_e11 = { type=factionRewardType.weapon, display="@weapon_name:carbine_e11", item="object/weapon/ranged/carbine/carbine_e11.iff", cost=1050},
 		sword_02 = { type=factionRewardType.weapon, display="@weapon_name:sword_02", item="object/weapon/melee/sword/sword_02.iff", cost=600},
 		rocket_launcher = { type=factionRewardType.weapon, display="@weapon_name:rocket_launcher", item="object/weapon/ranged/heavy/heavy_rocket_launcher.iff", cost=3500},
+		lance_gcw_gand_shockprod = { type=factionRewardType.weapon, display="@custom_gear:lance_gcw_gand_shockprod", item="object/weapon/melee/polearm/lance_gcw_gand_shockprod.iff", cost=2000},
+		pvp_bf_knuckler = { type=factionRewardType.weapon, display="@custom_gear:pvp_bf_knuckler", item="object/weapon/melee/special/pvp_bf_knuckler.iff", cost=2500},
+		pistol_dlt20c = { type=factionRewardType.weapon, display="@custom_gear:pistol_dlt20c", item="object/weapon/ranged/pistol/pistol_dlt20c.iff", cost=2500},
+		pistol_dt29 = { type=factionRewardType.weapon, display="@custom_gear:pistol_dt29", item="object/weapon/ranged/pistol/pistol_dt29.iff", cost=2000},
+		carbine_dlt20c = { type=factionRewardType.weapon, display="@custom_gear:carbine_dlt20c", item="object/weapon/ranged/carbine/carbine_dlt20c.iff", cost=2500},
+		carbine_e11d = { type=factionRewardType.weapon, display="@custom_gear:carbine_e11d", item="object/weapon/ranged/carbine/carbine_e11d.iff", cost=2000},
+		rifle_dlt20c = { type=factionRewardType.weapon, display="@custom_gear:rifle_dlt20c", item="object/weapon/ranged/rifle/rifle_dlt20c.iff", cost=2500},
+		rifle_pvp = { type=factionRewardType.weapon, display="@custom_gear:rifle_pvp", item="object/weapon/ranged/rifle/rifle_pvp.iff", cost=2000},
 		mine_drx = { type=factionRewardType.weapon, display="@weapon_name:mine_drx", item="object/weapon/mine/wp_mine_drx55.iff", cost=350},
 		mine_xg = { type=factionRewardType.weapon, display="@weapon_name:mine_xg", item="object/weapon/mine/wp_mine_xg.iff", cost=350},
+		armor_assault_trooper_helmet = { type=factionRewardType.armor, display="@custom_gear:armor_assault_trooper_helmet", item="object/tangible/wearables/armor/assault_trooper/armor_assault_trooper_helmet.iff", cost=3150},
+		armor_assault_trooper_chest_plate = { type=factionRewardType.armor, display="@custom_gear:armor_assault_trooper_chest_plate", item="object/tangible/wearables/armor/assault_trooper/armor_assault_trooper_chest_plate.iff", cost=6000},
+		armor_assault_trooper_leggings = { type=factionRewardType.armor, display="@custom_gear:armor_assault_trooper_leggings", item="object/tangible/wearables/armor/assault_trooper/armor_assault_trooper_leggings.iff", cost=3150},
+		armor_assault_trooper_boots = { type=factionRewardType.armor, display="@custom_gear:armor_assault_trooper_boots", item="object/tangible/wearables/armor/assault_trooper/armor_assault_trooper_boots.iff", cost=2100},
+		armor_assault_trooper_gloves = { type=factionRewardType.armor, display="@custom_gear:armor_assault_trooper_gloves", item="object/tangible/wearables/armor/assault_trooper/armor_assault_trooper_gloves.iff", cost=2100},
+		armor_assault_trooper_bicep_l = { type=factionRewardType.armor, display="@custom_gear:armor_assault_trooper_bicep_l", item="object/tangible/wearables/armor/assault_trooper/armor_assault_trooper_bicep_l.iff", cost=2100},
+		armor_assault_trooper_bicep_r = { type=factionRewardType.armor, display="@custom_gear:armor_assault_trooper_bicep_r", item="object/tangible/wearables/armor/assault_trooper/armor_assault_trooper_bicep_r.iff", cost=2100},
+		armor_assault_trooper_bracer_l = { type=factionRewardType.armor, display="@custom_gear:armor_assault_trooper_bracer_l", item="object/tangible/wearables/armor/assault_trooper/armor_assault_trooper_bracer_l.iff", cost=2100},
+		armor_assault_trooper_bracer_r = { type=factionRewardType.armor, display="@custom_gear:armor_assault_trooper_bracer_r", item="object/tangible/wearables/armor/assault_trooper/armor_assault_trooper_bracer_r.iff", cost=2100},
+		armor_assault_trooper_utility_belt = { type=factionRewardType.armor, display="@custom_gear:armor_assault_trooper_utility_belt", item="object/tangible/wearables/armor/assault_trooper/armor_assault_trooper_utility_belt.iff", cost=2100},
+		armor_snowtrooper_helmet = { type=factionRewardType.armor, display="@custom_gear:armor_snowtrooper_helmet", item="object/tangible/wearables/armor/snowtrooper/armor_snowtrooper_helmet.iff", cost=2625},
+		armor_snowtrooper_chest_plate = { type=factionRewardType.armor, display="@custom_gear:armor_snowtrooper_chest_plate", item="object/tangible/wearables/armor/snowtrooper/armor_snowtrooper_chest_plate.iff", cost=5000},
+		armor_snowtrooper_leggings = { type=factionRewardType.armor, display="@custom_gear:armor_snowtrooper_leggings", item="object/tangible/wearables/armor/snowtrooper/armor_snowtrooper_leggings.iff", cost=2625},
+		armor_snowtrooper_boots = { type=factionRewardType.armor, display="@custom_gear:armor_snowtrooper_boots", item="object/tangible/wearables/armor/snowtrooper/armor_snowtrooper_boots.iff", cost=1750},
+		armor_snowtrooper_gloves = { type=factionRewardType.armor, display="@custom_gear:armor_snowtrooper_gloves", item="object/tangible/wearables/armor/snowtrooper/armor_snowtrooper_gloves.iff", cost=1750},
+		armor_snowtrooper_bicep_l = { type=factionRewardType.armor, display="@custom_gear:armor_snowtrooper_bicep_l", item="object/tangible/wearables/armor/snowtrooper/armor_snowtrooper_bicep_l.iff", cost=1750},
+		armor_snowtrooper_bicep_r = { type=factionRewardType.armor, display="@custom_gear:armor_snowtrooper_bicep_r", item="object/tangible/wearables/armor/snowtrooper/armor_snowtrooper_bicep_r.iff", cost=1750},
+		armor_snowtrooper_bracer_l = { type=factionRewardType.armor, display="@custom_gear:armor_snowtrooper_bracer_l", item="object/tangible/wearables/armor/snowtrooper/armor_snowtrooper_bracer_l.iff", cost=1750},
+		armor_snowtrooper_bracer_r = { type=factionRewardType.armor, display="@custom_gear:armor_snowtrooper_bracer_r", item="object/tangible/wearables/armor/snowtrooper/armor_snowtrooper_bracer_r.iff", cost=1750},
+		armor_snowtrooper_belt = { type=factionRewardType.armor, display="@custom_gear:armor_snowtrooper_belt", item="object/tangible/wearables/armor/snowtrooper/armor_snowtrooper_belt.iff", cost=1750},
+		armor_galactic_marine_helmet = { type=factionRewardType.armor, display="@custom_gear:armor_galactic_marine_helmet", item="object/tangible/wearables/armor/galactic_marine/armor_galactic_marine_helmet.iff", cost=3150},
+		armor_galactic_marine_chest_plate = { type=factionRewardType.armor, display="@custom_gear:armor_galactic_marine_chest_plate", item="object/tangible/wearables/armor/galactic_marine/armor_galactic_marine_chest_plate.iff", cost=6000},
+		armor_galactic_marine_leggings = { type=factionRewardType.armor, display="@custom_gear:armor_galactic_marine_leggings", item="object/tangible/wearables/armor/galactic_marine/armor_galactic_marine_leggings.iff", cost=3150},
+		armor_galactic_marine_boots = { type=factionRewardType.armor, display="@custom_gear:armor_galactic_marine_boots", item="object/tangible/wearables/armor/galactic_marine/armor_galactic_marine_boots.iff", cost=2100},
+		armor_galactic_marine_gloves = { type=factionRewardType.armor, display="@custom_gear:armor_galactic_marine_gloves", item="object/tangible/wearables/armor/galactic_marine/armor_galactic_marine_gloves.iff", cost=2100},
+		armor_galactic_marine_bicep_l = { type=factionRewardType.armor, display="@custom_gear:armor_galactic_marine_bicep_l", item="object/tangible/wearables/armor/galactic_marine/armor_galactic_marine_bicep_l.iff", cost=2100},
+		armor_galactic_marine_bicep_r = { type=factionRewardType.armor, display="@custom_gear:armor_galactic_marine_bicep_r", item="object/tangible/wearables/armor/galactic_marine/armor_galactic_marine_bicep_r.iff", cost=2100},
+		armor_galactic_marine_bracer_l = { type=factionRewardType.armor, display="@custom_gear:armor_galactic_marine_bracer_l", item="object/tangible/wearables/armor/galactic_marine/armor_galactic_marine_bracer_l.iff", cost=2100},
+		armor_galactic_marine_bracer_r = { type=factionRewardType.armor, display="@custom_gear:armor_galactic_marine_bracer_r", item="object/tangible/wearables/armor/galactic_marine/armor_galactic_marine_bracer_r.iff", cost=2100},
+		armor_galactic_marine_belt = { type=factionRewardType.armor, display="@custom_gear:armor_galactic_marine_belt", item="object/tangible/wearables/armor/galactic_marine/armor_galactic_marine_belt.iff", cost=2100},
 	},
 
 	uniformList = {
@@ -224,11 +313,19 @@ imperialRewardData = {
 		at_st = { type=factionRewardType.hireling, display="@mob/creature_names:at_st", item="object/intangible/pet/pet_control.iff", controlledObjectTemplate="at_st", cost=9450},
 	},
 
+	-- dead_eye_prototype must stay last: it is hidden at times, which would shift the menu position of anything after it
 	schematicList = {
+		"airspeeder_tie_striker", "airspeeder_laat", "speederbike_barc_imperial", "jetpack_imperial", "landspeeder_ram1511", "speederbike_614_ava",
 		"dead_eye_prototype"
 	},
 
 	schematic = {
+		airspeeder_tie_striker = {type = factionRewardType.schematic, display = "@custom_gear:airspeeder_tie_striker_sch", item = "object/tangible/loot/loot_schematic/airspeeder_tie_striker_schematic.iff", cost = 20000, givesItem = true},
+		airspeeder_laat = {type = factionRewardType.schematic, display = "@custom_gear:airspeeder_laat_sch", item = "object/tangible/loot/loot_schematic/airspeeder_laat_schematic.iff", cost = 15000, givesItem = true},
+		speederbike_barc_imperial = {type = factionRewardType.schematic, display = "@custom_gear:speederbike_barc_imperial_sch", item = "object/tangible/loot/loot_schematic/speederbike_barc_imperial_schematic.iff", cost = 4000, givesItem = true},
+		jetpack_imperial = {type = factionRewardType.schematic, display = "@custom_gear:jetpack_imperial_sch", item = "object/tangible/loot/loot_schematic/jetpack_imperial_schematic.iff", cost = 5000, givesItem = true},
+		landspeeder_ram1511 = {type = factionRewardType.schematic, display = "@custom_gear:landspeeder_ram1511_sch", item = "object/tangible/loot/loot_schematic/landspeeder_ram1511_schematic.iff", cost = 3000, givesItem = true},
+		speederbike_614_ava = {type = factionRewardType.schematic, display = "@custom_gear:speederbike_614_ava_sch", item = "object/tangible/loot/loot_schematic/speederbike_614_ava_schematic.iff", cost = 3000, givesItem = true},
 		dead_eye_prototype = {type = factionRewardType.schematic, display = "@item_n:dead_eye_prototype", item = "object/draft_schematic/item/theme_park/alderaan/act3/dead_eye_prototype.iff", cost = 750, useCount = 10},
 	},
 }

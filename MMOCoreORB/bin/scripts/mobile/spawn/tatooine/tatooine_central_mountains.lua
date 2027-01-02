@@ -217,6 +217,15 @@ tatooine_central_mountains = {
 			size = 20,
 		},
 		{
+			lairTemplateName = "tatooine_mountain_squill_guardian_lair_neutral_medium",
+			spawnLimit = 1,
+			minDifficulty = 50,
+			maxDifficulty = 500,
+			numberToSpawn = 15,
+			weighting = 15,
+			size = 20,
+		},
+		{
 			lairTemplateName = "tatooine_mountain_dewback_lair_neutral_large",
 			spawnLimit = -1,
 			minDifficulty = 50,

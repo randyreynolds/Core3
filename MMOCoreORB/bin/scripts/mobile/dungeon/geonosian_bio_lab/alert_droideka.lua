@@ -33,7 +33,25 @@ alert_droideka = Creature:new {
 				{group = "geonosian_cubes", chance = 10000000}
 			},
 			lootChance = 1800000
-	    }	
+	    },
+		{
+			groups = {
+				{group = "speederbike_wheel_bike_schematic_group", chance = 10000000}
+			},
+			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "armor_core_katarn_group", chance = 10000000}
+			},
+			lootChance = 1000000
+		},
+		{
+			groups = {
+				{group = "droid_droideka_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
+		}
 	},
 	defaultAttack = "attack",
 	defaultWeapon = "object/weapon/ranged/droid/droid_droideka_ranged.iff",

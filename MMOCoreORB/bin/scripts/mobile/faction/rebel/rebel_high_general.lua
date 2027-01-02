@@ -40,6 +40,12 @@ rebel_high_general = Creature:new {
 			groups = {
 				{group = "rebel_officer_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "airspeeder_t47_schematic_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

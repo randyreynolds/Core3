@@ -34,6 +34,18 @@ dark_jedi_master = Creature:new {
 			groups = {
 				{group = "dark_jedi_tier_5", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "speederbike_sith_schematic_group", chance = 10000000}
+			},
+			lootChance = 200000
+		},
+		{
+			groups = {
+				{group = "two_handed_sword_sith_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

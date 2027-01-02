@@ -32,6 +32,12 @@ dark_side_savage = Creature:new {
 			groups = {
 				{group = "kun_tier_3", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "two_handed_sword_s08_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 

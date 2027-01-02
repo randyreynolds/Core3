@@ -88,6 +88,21 @@ object_draft_schematic_weapon_lightsaber_lightsaber_one_hand_gen1 = object_draft
               "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_s11_gen1.iff",
               "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_s12_gen1.iff",
               "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_s13_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_wanderer_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_ancient_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_duelist_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_outlaw_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_scion_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_student_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_soldier_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_republic_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_sidious_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_sith_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_scavenger_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_jinsu_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_operative_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_operative_guard_gen1.iff",
+              "object/weapon/melee/sword/crafted_saber/shared_sword_lightsaber_one_handed_broken_gen1.iff",
              }
 
 }

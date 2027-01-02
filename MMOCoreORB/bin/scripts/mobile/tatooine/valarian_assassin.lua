@@ -34,6 +34,12 @@ valarian_assassin = Creature:new {
 			groups = {
 				{group = "valarian_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "punch_dagger_group", chance = 10000000}
+			},
+			lootChance = 10000
 		}
 	},
 

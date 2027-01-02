@@ -36,6 +36,18 @@ neo_cobral_assassin = Creature:new {
 			groups = {
 				{group = "cobral_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "fan_metal_group", chance = 10000000}
+			},
+			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "rifle_assassin_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

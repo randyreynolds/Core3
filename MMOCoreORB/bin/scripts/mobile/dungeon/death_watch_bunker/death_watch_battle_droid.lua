@@ -37,6 +37,24 @@ death_watch_battle_droid = Creature:new {
 				{group = "death_watch_bunker_commoners", chance = 10000000}
 			},
 			lootChance = 500000
+		},
+		{
+			groups = {
+				{group = "speederbike_stap1_schematic_group", chance = 10000000}
+			},
+			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "lance_staff_magna_guard_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "droid_b1_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

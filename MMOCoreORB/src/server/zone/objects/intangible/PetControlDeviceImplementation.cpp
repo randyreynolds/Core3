@@ -1241,7 +1241,8 @@ void PetControlDeviceImplementation::setDefaultCommands() {
 	if (droid != nullptr) {
 		int species = droid->getSpecies();
 
-		if (droid->isCombatDroid() && (species == DroidObject::PROBOT || species == DroidObject::DZ70))
+		// Astromechs carry a gun too, but have to be trained to use this command
+		if (droid->isCombatDroid() && species != DroidObject::R_SERIES && droid->hasRangedWeapon())
 			trainedCommands.put(PetManager::RANGED_ATTACK, "ranged attack");
 	} else {
 		trainedCommands.put(PetManager::RANGED_ATTACK, "ranged attack");

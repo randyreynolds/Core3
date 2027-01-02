@@ -37,6 +37,18 @@ gondula_chief = Creature:new {
 				{group = "gondula_tribe_tier_2", chance = 10000000}
 			},
 			lootChance = 1960000
+		},
+		{
+			groups = {
+				{group = "speederbike_ewok_glider_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "rifle_love_day_crossbow_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

@@ -118,6 +118,15 @@ naboo_hard_gungan_sw = {
 			size = 20,
 		},
 		{
+			lairTemplateName = "naboo_gungan_veermok_lair_neutral_medium",
+			spawnLimit = 2,
+			minDifficulty = 50,
+			maxDifficulty = 500,
+			numberToSpawn = 15,
+			weighting = 15,
+			size = 20,
+		},
+		{
 			lairTemplateName = "naboo_plasma_thief_camp_neutral_large_theater",
 			spawnLimit = -1,
 			minDifficulty = 5,

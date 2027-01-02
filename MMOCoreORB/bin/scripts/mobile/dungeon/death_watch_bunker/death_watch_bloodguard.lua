@@ -39,6 +39,24 @@ death_watch_bloodguard = Creature:new {
 				{group = "death_watch_bunker_ingredient_binary",  chance = 100000}
 			},
 			lootChance = 1500000
+		},
+		{
+			groups = {
+				{group = "pistol_westar_34_schematic_group", chance = 10000000}
+			},
+			lootChance = 200000
+		},
+		{
+			groups = {
+				{group = "rifle_westar_m5_schematic_group", chance = 10000000}
+			},
+			lootChance = 200000
+		},
+		{
+			groups = {
+				{group = "armor_core_crusader_mk2_group", chance = 10000000}
+			},
+			lootChance = 1000000
 		}
 	},
 

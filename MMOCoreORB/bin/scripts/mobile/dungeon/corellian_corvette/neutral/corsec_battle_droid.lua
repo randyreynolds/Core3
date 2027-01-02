@@ -31,7 +31,13 @@ corsec_battle_droid = Creature:new {
     "object/mobile/battle_droid.iff"
   },
   lootGroups = {
-  },
+		{
+			groups = {
+				{group = "droid_b1_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
+		}
+	},
   primaryWeapon = "battle_droid_weapons",
 	secondaryWeapon = "unarmed",
   

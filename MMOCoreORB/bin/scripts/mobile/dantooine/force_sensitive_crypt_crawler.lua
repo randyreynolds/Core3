@@ -34,6 +34,12 @@ force_sensitive_crypt_crawler = Creature:new {
 			groups = {
 				{group = "kun_tier_3", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "two_handed_sword_kun_massassi_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

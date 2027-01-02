@@ -44,7 +44,8 @@
 object_mobile_vehicle_jetpack = object_mobile_vehicle_shared_jetpack:new {
 	templateType = VEHICLE,
 	decayRate = 35, -- Damage tick per decay cycle
-	decayCycle = 600 -- Time in seconds per cycle
+	decayCycle = 600, -- Time in seconds per cycle
+	jetpack = 1 -- Mounted when called, stored on dismount
 }
 
 ObjectTemplates:addTemplate(object_mobile_vehicle_jetpack, "object/mobile/vehicle/jetpack.iff")

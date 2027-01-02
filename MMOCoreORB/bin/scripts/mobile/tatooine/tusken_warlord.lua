@@ -32,6 +32,18 @@ tusken_warlord = Creature:new {
 			groups = {
 				{group = "tusken_raider_tier_2", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "ep3_loot_dawnsorrow_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "rifle_tusken_elite_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

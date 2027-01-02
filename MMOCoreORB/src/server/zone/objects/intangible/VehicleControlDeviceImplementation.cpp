@@ -18,6 +18,7 @@
 #include "server/zone/objects/player/sessions/TradeSession.h"
 #include "server/zone/managers/player/PlayerManager.h"
 #include "server/zone/objects/player/PlayerObject.h"
+#include "templates/creature/VehicleObjectTemplate.h"
 
 void VehicleControlDeviceImplementation::generateObject(CreatureObject* player) {
 	if (player->isDead() || player->isIncapacitated())
@@ -149,11 +150,30 @@ void VehicleControlDeviceImplementation::spawnObject(CreatureObject* player) {
 
 	controlledObject->initializePosition(playerWorld.getX(), playerWorld.getZ(), playerWorld.getY());
 	ManagedReference<CreatureObject*> vehicle = nullptr;
+	bool isJetpack = false;
 
 	if (controlledObject->isCreatureObject()) {
 		vehicle = cast<CreatureObject*>(controlledObject.get());
 		vehicle->setCreatureLink(player);
 		vehicle->setControlDevice(_this.getReferenceUnsafeStaticCast());
+
+		// Aircraft always appear landed, even if they were last saved in the air
+		auto vehicleTemplate = dynamic_cast<VehicleObjectTemplate*>(vehicle->getObjectTemplate());
+
+		if (vehicleTemplate != nullptr && vehicleTemplate->getHoverHeight() > 0) {
+			vehicle->setCustomizationVariable("/private/index_hover_height", VehicleObjectTemplate::LANDED_HOVER_HEIGHT, false);
+		}
+
+		if (vehicleTemplate != nullptr && vehicleTemplate->isJetpack()) {
+			isJetpack = true;
+
+			// The speed is saved with the jetpack, so older ones need to be brought up to date
+			const auto& speed = vehicleTemplate->getSpeed();
+
+			if (speed.size() > 0) {
+				vehicle->setRunSpeed(speed.get(0), false);
+			}
+		}
 	}
 
 	zone->transferObject(controlledObject, -1, true);
@@ -164,8 +184,8 @@ void VehicleControlDeviceImplementation::spawnObject(CreatureObject* player) {
 		decayTask->execute();
 	}
 
-	if (vehicle != nullptr && controlledObject->getServerObjectCRC() == 0x32F87A54) { // Jetpack
-		controlledObject->setCustomizationVariable("/private/index_hover_height", 40, true);				  // Illusion of flying.
+	if (isJetpack) {
+		controlledObject->setCustomizationVariable("/private/index_hover_height", VehicleObjectTemplate::JETPACK_HOVER_HEIGHT, true); // Illusion of flying.
 		player->executeObjectControllerAction(STRING_HASHCODE("mount"), controlledObject->getObjectID(), ""); // Auto mount.
 	}
 

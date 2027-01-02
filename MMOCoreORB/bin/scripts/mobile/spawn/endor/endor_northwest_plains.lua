@@ -82,6 +82,15 @@ endor_northwest_plains = {
 			size = 15,
 		},
 		{
+			lairTemplateName = "endor_domesticated_blurrg_lair_neutral_small",
+			spawnLimit = 2,
+			minDifficulty = 20,
+			maxDifficulty = 500,
+			numberToSpawn = 15,
+			weighting = 25,
+			size = 15,
+		},
+		{
 			lairTemplateName = "endor_blushing_jax_lair_neutral_small",
 			spawnLimit = -1,
 			minDifficulty = 25,

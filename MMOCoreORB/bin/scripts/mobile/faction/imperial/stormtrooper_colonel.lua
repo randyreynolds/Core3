@@ -35,6 +35,12 @@ stormtrooper_colonel = Creature:new {
 			groups = {
 				{group = "imperial_stormtrooper_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "airspeeder_laat_schematic_group", chance = 10000000}
+			},
+			lootChance = 20000
 		}
 	},
 

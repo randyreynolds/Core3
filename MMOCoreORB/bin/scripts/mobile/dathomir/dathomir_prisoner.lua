@@ -39,6 +39,30 @@ dathomir_prisoner = Creature:new {
 			groups = {
 				{group = "prisoner_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "sword_junk_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "pistol_prison_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "carbine_prison_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "rifle_prison_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

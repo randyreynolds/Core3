@@ -45,6 +45,24 @@ sith_shadow_mercenary = Creature:new {
 			},
 			lootChance = 7500000
 		},
+		{
+			groups = {
+				{group = "carbine_kun_massassi_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "rifle_massassi_ink_group", chance = 10000000}
+			},
+			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "armor_core_sun_guard_group", chance = 10000000}
+			},
+			lootChance = 1000000
+		}
 	},
 
 	-- Primary and secondary weapon should be different types (rifle/carbine, carbine/pistol, rifle/unarmed, etc)

@@ -34,6 +34,12 @@ thug = Creature:new {
 			groups = {
 				{group = "thug_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "pistol_prison_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

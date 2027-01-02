@@ -42,6 +42,30 @@ death_watch_overlord = Creature:new {
 				{group = "death_watch_bunker_overlord_quest", chance  = 9500000}
 			},
 			lootChance = 5000000
+		},
+		{
+			groups = {
+				{group = "speederbike_barc_schematic_group", chance = 10000000}
+			},
+			lootChance = 500000
+		},
+		{
+			groups = {
+				{group = "vehicle_basilisk_schematic_group", chance = 10000000}
+			},
+			lootChance = 200000
+		},
+		{
+			groups = {
+				{group = "polearm_mandalorian_schematic_group", chance = 10000000}
+			},
+			lootChance = 500000
+		},
+		{
+			groups = {
+				{group = "pistol_westar_35_schematic_group", chance = 10000000}
+			},
+			lootChance = 500000
 		}
 	},
 

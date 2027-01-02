@@ -88,6 +88,18 @@ object_draft_schematic_weapon_lightsaber_lightsaber_two_hand_gen2 = object_draft
               "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_s11_gen2.iff",
               "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_s12_gen2.iff",
               "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_s13_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_treen_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_mysterious_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_sidious_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_soldier_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_republic_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_wanderer_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_ancient_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_duelist_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_outlaw_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_scion_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_student_gen2.iff",
+              "object/weapon/melee/2h_sword/crafted_saber/shared_sword_lightsaber_two_handed_zealot_gen2.iff",
              }
 
 }

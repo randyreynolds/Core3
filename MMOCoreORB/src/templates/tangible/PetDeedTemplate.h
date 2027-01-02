@@ -14,10 +14,11 @@ class PetDeedTemplate : public DeedTemplate {
 private:
 	String controlDeviceObjectTemplate;
 	String mobileTemplate;
+	bool useMobileStats;
 
 public:
 	PetDeedTemplate() {
-
+		useMobileStats = false;
 	}
 
 	~PetDeedTemplate() {
@@ -28,6 +29,7 @@ public:
 		DeedTemplate::readObject(templateData);
 		controlDeviceObjectTemplate = templateData->getStringField("controlDeviceObjectTemplate");
 		mobileTemplate = templateData->getStringField("mobileTemplate");
+		useMobileStats = templateData->getBooleanField("useMobileStats");
     }
 
 	String getControlDeviceObjectTemplate() {
@@ -36,6 +38,11 @@ public:
 
 	String getMobileTemplate() {
 		return mobileTemplate;
+	}
+
+	// True for looted pets, which use the stats of their mobile template instead of bio-engineered DNA
+	bool usesMobileStats() const {
+		return useMobileStats;
 	}
 
 };

@@ -42,7 +42,39 @@
 
 
 object_draft_schematic_clothing_clothing_armor_mandalorian_leggings = object_draft_schematic_clothing_shared_clothing_armor_mandalorian_leggings:new {
-    factoryCrateType = "object/factory/factory_crate_clothing.iff"
+
+	templateType = DRAFTSCHEMATIC,
+
+	customObjectName = "Mandalorian Armor Leggings",
+
+	craftingToolTab = 16384, -- Tailor, Mandalorian (See DraftSchematicObjectTemplate.h)
+	complexity = 25, -- 21 to 25 needs a crafting station, public or private
+	size = 1,
+	factoryCrateType = "object/factory/factory_crate_clothing.iff",
+
+	xpType = "crafting_clothing_general",
+	xp = 260,
+
+	assemblySkill = "clothing_assembly",
+	experimentingSkill = "clothing_experimentation",
+	customizationSkill = "clothing_customization",
+
+	customizationOptions = {},
+	customizationStringNames = {},
+	customizationDefaults = {},
+
+	-- The same four items the Death Watch bunker terminals use
+	ingredientTemplateNames = {"wearables_name", "item_n", "item_n", "item_n"},
+	ingredientTitleNames = {"armor_bounty_hunter_leggings", "alum_reward", "binary_liquid", "emulsion_protector"},
+	ingredientSlotType = {1, 1, 1, 1},
+	resourceTypes = {"object/tangible/wearables/armor/bounty_hunter/shared_armor_bounty_hunter_leggings.iff", "object/tangible/loot/dungeon/death_watch_bunker/shared_mining_drill_reward.iff", "object/tangible/loot/dungeon/death_watch_bunker/shared_binary_liquid.iff", "object/tangible/loot/dungeon/death_watch_bunker/shared_emulsion_protection.iff"},
+	resourceQuantities = {1, 1, 1, 1},
+	contribution = {100, 100, 100, 100},
+
+	targetTemplate = "object/tangible/wearables/armor/mandalorian/armor_mandalorian_leggings.iff",
+
+	additionalTemplates = {
+	}
 }
 
 ObjectTemplates:addTemplate(object_draft_schematic_clothing_clothing_armor_mandalorian_leggings, "object/draft_schematic/clothing/clothing_armor_mandalorian_leggings.iff")

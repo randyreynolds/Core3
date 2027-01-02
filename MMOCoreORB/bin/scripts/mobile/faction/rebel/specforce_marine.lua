@@ -39,6 +39,12 @@ specforce_marine = Creature:new {
 			groups = {
 				{group = "rebel_tier_1", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "rebel_specforce_armor_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

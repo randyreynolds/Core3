@@ -41,6 +41,12 @@ scout_trooper = Creature:new {
 				{group = "speederbike_614_ava_schematic_group", chance = 10000000}
 			},
 			lootChance = 20000
+		},
+		{
+			groups = {
+				{group = "snowtrooper_armor_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

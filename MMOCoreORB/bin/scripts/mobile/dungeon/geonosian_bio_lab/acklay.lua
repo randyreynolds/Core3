@@ -40,6 +40,12 @@ acklay = Creature:new {
 				{group = "polearm_heroic_sd_group", chance = 10000000}
 			},
 			lootChance = 200000
+		},
+		{
+			groups = {
+				{group = "armor_core_acklay_group", chance = 10000000}
+			},
+			lootChance = 5000000
 		}
 	},
 

@@ -39,6 +39,12 @@ alert_droideka = Creature:new {
 				{group = "speederbike_wheel_bike_schematic_group", chance = 10000000}
 			},
 			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "armor_core_katarn_group", chance = 10000000}
+			},
+			lootChance = 1000000
 		}
 	},
 	defaultAttack = "attack",

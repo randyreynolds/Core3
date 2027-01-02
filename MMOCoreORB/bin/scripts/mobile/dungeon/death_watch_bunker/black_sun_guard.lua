@@ -60,6 +60,12 @@ black_sun_guard = Creature:new {
 				{group = "rifle_valken38x_schematic_group", chance = 10000000}
 			},
 			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "armor_core_infiltrator_group", chance = 10000000}
+			},
+			lootChance = 1000000
 		}
 	},
 

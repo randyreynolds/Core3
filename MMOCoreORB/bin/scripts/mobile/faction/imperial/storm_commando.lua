@@ -41,6 +41,12 @@ storm_commando = Creature:new {
 				{group = "ep3_loot_corellian_group", chance = 10000000}
 			},
 			lootChance = 10000
+		},
+		{
+			groups = {
+				{group = "galactic_marine_armor_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

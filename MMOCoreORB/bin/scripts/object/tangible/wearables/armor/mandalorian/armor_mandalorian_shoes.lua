@@ -92,9 +92,10 @@ object_tangible_wearables_armor_mandalorian_armor_mandalorian_shoes = object_tan
 	vulnerability = COLD + ELECTRICITY + STUN + LIGHTSABER,
 
 	-- These are default Blue Frog stats, These are also used as temporary DWB crafting stats. Needs to be adjusted to random color, and Blast should be a Special Resist. Encumberance on boots and all arm/hand armor are estimated. Helm/Chest/Leggings are correct. 
-	healthEncumbrance = 75,
-	actionEncumbrance = 96,
-	mindEncumbrance = 78,
+	-- Encumbrance is 63% of the original numbers, so a full suit weighs about as much as composite.
+	healthEncumbrance = 47,
+	actionEncumbrance = 61,
+	mindEncumbrance = 49,
 
 	-- LIGHT, MEDIUM, HEAVY
 	rating = LIGHT,
@@ -117,8 +118,8 @@ object_tangible_wearables_armor_mandalorian_armor_mandalorian_shoes = object_tan
 	experimentalWeights = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
 	experimentalGroupTitles = {"null", "null", "null", "null", "null", "null", "null", "null", "null", "null", "null", "null", "null"},
 	experimentalSubGroupTitles = {"null", "null", "null", "hit_points", "armor_effectiveness", "armor_integrity", "armor_health_encumbrance", "armor_action_encumbrance", "armor_mind_encumbrance", "armor_rating", "armor_special_type", "armor_special_effectiveness", "armor_special_integrity"},
-	experimentalMin = {0, 0, 0, 1000, 58, 40000, 75, 96, 78, 1, 4, 65, 0},
-	experimentalMax = {0, 0, 0, 1000, 58, 40000, 75, 96, 78, 1, 4, 65.5, 0},
+	experimentalMin = {0, 0, 0, 1000, 58, 40000, 47, 61, 49, 1, 4, 65, 0},
+	experimentalMax = {0, 0, 0, 1000, 58, 40000, 47, 61, 49, 1, 4, 65.5, 0},
 	experimentalPrecision = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 	experimentalCombineType = {0, 0, 4, 1, 1, 1, 1, 1, 1, 4, 4, 4, 1},
 }

@@ -27,7 +27,14 @@ warren_agro_droid_boss = Creature:new {
 	diet = HERBIVORE,
 
 	templates = {"object/mobile/warren_agro_droid_boss.iff"},
-	lootGroups = {},
+	lootGroups = {
+		{
+			groups = {
+				{group = "droid_guardian_mk2_schematic_group", chance = 10000000}
+			},
+			lootChance = 500000
+		}
+	},
 	conversationTemplate = "",
 	defaultAttack = "attack",
 	defaultWeapon = "object/weapon/ranged/droid/droid_droideka_ranged.iff"

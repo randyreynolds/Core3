@@ -76,8 +76,13 @@ void DroidDeedImplementation::onCloneObject(SceneObject* objectToClone) {
 void DroidDeedImplementation::fillAttributeList(AttributeListMessage* alm, CreatureObject* object) {
 	DeedImplementation::fillAttributeList(alm, object);
 
+	auto deedData = dynamic_cast<DroidDeedTemplate*>(getObjectTemplate());
+	bool ownStrength = deedData != nullptr && deedData->hasOwnStrength();
+
 	// Use species to set challenge_level
-	if (species == DroidObject::PROBOT) {
+	if (ownStrength) {
+		level = deedData->getDroidLevel();
+	} else if (species == DroidObject::PROBOT) {
 		level = 19;
 	} else if (species == DroidObject::LE_REPAIR || species == DroidObject::DZ70 || (species == DroidObject::R_SERIES && combatRating > 0)) {
 		level = 18;
@@ -90,17 +95,24 @@ void DroidDeedImplementation::fillAttributeList(AttributeListMessage* alm, Creat
 	alm->insertAttribute("challenge_level", level);
 
 	// HAM
-	int maxHam = DroidMechanics::determineHam(overallQuality,species);
+	int maxHam = ownStrength ? DroidMechanics::scaleHam(overallQuality, deedData->getDroidHealth()) : DroidMechanics::determineHam(overallQuality,species);
 	alm->insertAttribute("creature_health", maxHam);
 	alm->insertAttribute("creature_action", maxHam);
 	alm->insertAttribute("creature_mind", maxHam);
 
     // Check for combat rating and apply attack, to-hit, and damage range attributes
-	if (combatRating > 0) {
+	if (combatRating > 0 && (!ownStrength || deedData->getDroidMaxDamage() > 0)) {
 		float attackSpeed = DroidMechanics::determineSpeed(species,maxHam);
 		float chanceHit = DroidMechanics::determineHit(species,maxHam);
 		float damageMin = DroidMechanics::determineMinDamage(species,combatRating);
 		float damageMax = DroidMechanics::determineMaxDamage(species,combatRating);
+
+		if (ownStrength) {
+			attackSpeed = DroidMechanics::scaleSpeed(maxHam, deedData->getDroidHealth(), deedData->getDroidAttackSpeed());
+			chanceHit = DroidMechanics::scaleHit(maxHam, deedData->getDroidHealth());
+			damageMin = DroidMechanics::scaleDamage(combatRating, deedData->getDroidMinDamage());
+			damageMax = DroidMechanics::scaleDamage(combatRating, deedData->getDroidMaxDamage());
+		}
 
 		StringBuffer attdisplayValue;
 		StringBuffer hitdisplayValue;
@@ -415,9 +427,16 @@ int DroidDeedImplementation::handleObjectMenuSelect(CreatureObject* player, byte
 		droid->setCustomObjectName(StringIdManager::instance()->getStringId(*droid->getObjectName()), true);
 		droid->createChildObjects();
 		droid->setControlDevice(controlDevice);
+
+		auto deedData = dynamic_cast<DroidDeedTemplate*>(getObjectTemplate());
+		bool ownStrength = deedData != nullptr && deedData->hasOwnStrength();
+
+		if (ownStrength)
+			level = deedData->getDroidLevel();
+
 		droid->setLevel(level);
 
-		float maxHam = DroidMechanics::determineHam(overallQuality, species);
+		float maxHam = ownStrength ? DroidMechanics::scaleHam(overallQuality, deedData->getDroidHealth()) : DroidMechanics::determineHam(overallQuality, species);
 
 		for (int i = 0; i < 9; ++i) {
 			if (i % 3 == 0) {
@@ -457,6 +476,14 @@ int DroidDeedImplementation::handleObjectMenuSelect(CreatureObject* player, byte
 		}
 
 		modules.removeAll();
+
+		// The combat module sets its values by species, so a deed with its own numbers replaces them here
+		if (ownStrength && combatRating > 0) {
+			droid->setHitChance(DroidMechanics::scaleHit(maxHam, deedData->getDroidHealth()));
+			droid->setMinDamage(DroidMechanics::scaleDamage(combatRating, deedData->getDroidMinDamage()));
+			droid->setMaxDamage(DroidMechanics::scaleDamage(combatRating, deedData->getDroidMaxDamage()));
+			droid->setAttackSpeed(DroidMechanics::scaleSpeed(maxHam, deedData->getDroidHealth(), deedData->getDroidAttackSpeed()));
+		}
 
 		// Create our transient modules based on the stored physical components
 		droid->initDroidModules();

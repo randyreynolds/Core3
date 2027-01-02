@@ -143,3 +143,11 @@ includeFile("../custom_scripts/loot/armor/snowtrooper_armor.lua")
 includeFile("../custom_scripts/loot/armor/rebel_cold_weather_armor.lua")
 includeFile("../custom_scripts/loot/armor/galactic_marine_armor.lua")
 includeFile("../custom_scripts/loot/armor/rebel_specforce_armor.lua")
+
+-- Droid recipes
+includeFile("../custom_scripts/loot/droids/droid_b1_schematic.lua")
+includeFile("../custom_scripts/loot/droids/droid_b2_schematic.lua")
+includeFile("../custom_scripts/loot/droids/droid_droideka_schematic.lua")
+includeFile("../custom_scripts/loot/droids/droid_magnaguard_schematic.lua")
+includeFile("../custom_scripts/loot/droids/droid_guardian_mk2_schematic.lua")
+includeFile("../custom_scripts/loot/droids/droid_union_sentry_schematic.lua")

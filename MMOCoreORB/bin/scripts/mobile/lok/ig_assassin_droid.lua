@@ -38,6 +38,12 @@ ig_assassin_droid = Creature:new {
 				{group = "jetpack_hk47_schematic_group", chance = 10000000}
 			},
 			lootChance = 50000
+		},
+		{
+			groups = {
+				{group = "droid_union_sentry_schematic_group", chance = 10000000}
+			},
+			lootChance = 50000
 		}
 	},
 	conversationTemplate = "",

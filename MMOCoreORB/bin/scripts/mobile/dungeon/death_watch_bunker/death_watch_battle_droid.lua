@@ -49,6 +49,12 @@ death_watch_battle_droid = Creature:new {
 				{group = "lance_staff_magna_guard_group", chance = 10000000}
 			},
 			lootChance = 100000
+		},
+		{
+			groups = {
+				{group = "droid_b1_schematic_group", chance = 10000000}
+			},
+			lootChance = 100000
 		}
 	},
 

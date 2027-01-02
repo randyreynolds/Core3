@@ -32,6 +32,12 @@ nym_droideka = Creature:new {
 			groups = {
 				{group = "nym_tier_2", chance = 10000000}
 			}
+		},
+		{
+			groups = {
+				{group = "droid_droideka_schematic_group", chance = 10000000}
+			},
+			lootChance = 10000
 		}
 	},
 	defaultAttack = "attack",
